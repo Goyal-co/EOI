@@ -5,11 +5,21 @@ import type {
   CustomerDashboard, AdminOverview, Project, ChannelPartner,
   Lead, PendingEOI, Notification, PartnerProject, PartnerEOI, Document,
 } from "./types";
+import {
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+} from "./leads/submit-error";
 
 async function fetcher<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error((await res.json()).error || "Request failed");
-  return res.json();
+  try {
+    const res = await fetch(url, { credentials: "include" });
+    const data = await parsePartnerApiResponse(res);
+    if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "load this page"));
+    return data as T;
+  } catch (err) {
+    throw new Error(partnerCatchMessage(err, "load this page"));
+  }
 }
 
 export function useNotifications() {

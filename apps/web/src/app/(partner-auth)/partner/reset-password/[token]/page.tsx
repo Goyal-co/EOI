@@ -20,7 +20,7 @@ export default function ResetPasswordPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
-      addToast({ type: "error", title: "Passwords do not match" });
+      addToast({ type: "error", title: "Passwords do not match", message: "Enter the same password in both fields, then save again." });
       return;
     }
     setLoading(true);
@@ -31,11 +31,15 @@ export default function ResetPasswordPage() {
         body: JSON.stringify({ token, password, confirmPassword }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Reset failed");
+      if (!res.ok) throw new Error(data.error || "Could not update the password. Request a new reset link and try again.");
       addToast({ type: "success", title: "Password updated" });
       router.push("/partner/login");
     } catch (err) {
-      addToast({ type: "error", title: "Reset failed", message: err instanceof Error ? err.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Could not reset password",
+        message: err instanceof Error ? err.message : "Request a new reset link and try again.",
+      });
     } finally {
       setLoading(false);
     }

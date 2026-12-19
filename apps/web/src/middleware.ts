@@ -95,7 +95,7 @@ export default auth((req) => {
 
   if (!isLoggedIn) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session expired. Sign in again, then retry this action." }, { status: 401 });
     }
     const dest = toUrl(loginForPath(pathname, portal, host), req.url, portal, host);
     if (search) dest.search = search;

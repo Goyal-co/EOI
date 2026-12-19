@@ -41,7 +41,7 @@ export const GET = withApiRoute("partner.leads.id.booking-status.get", async (_r
     },
   });
 
-  if (!lead) return apiError("Lead not found", 404);
+  if (!lead) return apiError("This lead was not found on your partner account. Refresh My Leads and open it again.", 404);
 
   const publicLeadId = lead.bookingLeadId ?? lead.leadId;
   const bookingData = publicLeadId ? await fetchBookingStatus(publicLeadId) : null;

@@ -21,7 +21,7 @@ interface Project {
 
 export default function PartnerProjectsPage() {
   const router = useRouter();
-  const { data, isLoading } = usePartnerProjects();
+  const { data, isLoading, error, isError } = usePartnerProjects();
   const projects = (data as Project[] | undefined) || [];
   const [eoiModal, setEoiModal] = useState<{
     open: boolean;
@@ -52,8 +52,13 @@ export default function PartnerProjectsPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
         </div>
+      ) : isError ? (
+        <EmptyState
+          title="Could not load projects"
+          description={error instanceof Error ? error.message : "Refresh the page and try again. If it keeps failing, sign in again."}
+        />
       ) : projects.length === 0 ? (
-        <EmptyState title="No projects assigned" description="Contact admin to get access to projects" />
+        <EmptyState title="No projects assigned" description="Ask admin to assign projects to your partner account, then refresh this page." />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (

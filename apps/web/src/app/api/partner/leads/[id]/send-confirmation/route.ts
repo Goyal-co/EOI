@@ -23,13 +23,13 @@ export const POST = withApiRoute("partner.leads.send-confirmation", async (_req:
     },
   });
 
-  if (!lead) return apiError("Lead not found", 404);
-  if (!lead.inviteToken) return apiError("This lead has no confirmation token. Create a new lead.", 400);
+  if (!lead) return apiError("This lead was not found on your partner account. Refresh My Leads and open it again.", 404);
+  if (!lead.inviteToken) return apiError("This lead has no confirmation link. Punch the customer again, then send confirmation.", 400);
   if (lead.confirmationStatus === "ACCEPTED") {
-    return apiError("Customer has already accepted confirmation", 409);
+    return apiError("This customer already accepted confirmation. You do not need to send it again.", 409);
   }
   if (lead.confirmationStatus === "REJECTED") {
-    return apiError("Customer rejected the association. Create a new lead.", 409);
+    return apiError("This customer rejected the association. Punch a new lead if you need to register them again.", 409);
   }
 
   const acceptUrl = getCustomerConfirmUrl(lead.inviteToken, "accept");
@@ -74,8 +74,8 @@ export const POST = withApiRoute("partner.leads.send-confirmation", async (_req:
     emailError: emailSent
       ? undefined
       : emailResult.mocked
-        ? "Email not sent — BREVO_API_KEY not loaded. Restart the dev server after saving .env.local"
-        : (emailResult.error || "Failed to send confirmation email"),
+        ? "The confirmation email was not sent because email delivery is not configured. Ask admin to enable email, then resend from My Leads."
+        : "The confirmation email could not be sent. Resend from My Leads. If it still fails, ask admin to check email delivery.",
     emailMocked: !!emailResult.mocked,
     ...(process.env.NODE_ENV !== "production"
       ? { devConfirmationLinks: { acceptUrl, rejectUrl } }

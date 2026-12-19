@@ -37,7 +37,7 @@ export const GET = withApiRoute("partner.eois.getOne", async (
       },
     },
   });
-  if (!eoi) return apiError("EOI not found", 404);
+  if (!eoi) return apiError("This EOI was not found on your partner account. Refresh My EOIs and open it again.", 404);
 
   return apiResponse(eoi);
 });

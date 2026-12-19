@@ -91,7 +91,7 @@ export async function uploadViaPresign(file: File, type: DocumentType): Promise<
   const mimeType = inferMimeType(file);
 
   if (mimeType === "application/octet-stream") {
-    throw new Error("Upload an image, video, or audio file.");
+    throw new Error("This file type could not be recognized. Use a PDF, JPEG, or PNG, then upload again.");
   }
 
   const form = new FormData();
@@ -101,7 +101,10 @@ export async function uploadViaPresign(file: File, type: DocumentType): Promise<
   const res = await fetch("/api/uploads", { method: "POST", body: form });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to upload file");
+    throw new Error(
+      (typeof err.error === "string" && err.error.trim())
+      || "Could not upload the file. Use a PDF, JPEG, or PNG under 10MB and try again.",
+    );
   }
 
   const stored = (await res.json()) as UploadedFileResult;

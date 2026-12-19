@@ -25,7 +25,13 @@ export default function PartnerProfilePage() {
 
   useEffect(() => {
     fetch("/api/partner/profile")
-      .then((res) => res.json())
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Could not load profile. Refresh the page and try again.");
+        }
+        return data;
+      })
       .then((data) => {
         setPersonal({
           name: data.name || "",
@@ -41,8 +47,14 @@ export default function PartnerProfilePage() {
           city: data.city || "",
         });
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        addToast({
+          type: "error",
+          title: "Could not load profile",
+          message: "Refresh the page and try again. If it keeps failing, sign in again.",
+        });
+      });
+  }, [addToast]);
 
   const saveProfile = async (payload: Record<string, string | undefined>) => {
     setLoading(true);
@@ -53,11 +65,15 @@ export default function PartnerProfilePage() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Save failed");
+      if (!res.ok) throw new Error(data.error || "Could not save profile. Check the fields and try again.");
       if (payload.name) await update({ name: payload.name });
       addToast({ type: "success", title: "Profile updated" });
     } catch (err) {
-      addToast({ type: "error", title: "Save failed", message: err instanceof Error ? err.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Could not save profile",
+        message: err instanceof Error ? err.message : "Refresh the page and try again.",
+      });
     } finally {
       setLoading(false);
     }

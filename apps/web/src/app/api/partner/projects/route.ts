@@ -39,7 +39,7 @@ export const GET = withApiRoute("partner.projects.get", async (req: Request) => 
     }));
     if (projectId) {
       const one = rows[0];
-      if (!one) return apiError("Project not found or not assigned", 404);
+      if (!one) return apiError("This project is not assigned to your partner account. Ask admin to assign it, then refresh the page.", 404);
       return apiResponse(one);
     }
     return apiResponse(rows);
@@ -47,7 +47,7 @@ export const GET = withApiRoute("partner.projects.get", async (req: Request) => 
 
   if (projectId) {
     const result = await getAssignedPartnerProject(session!, projectId);
-    if (result.error || !result.project) return apiError(result.error || "Project not found", result.status);
+    if (result.error || !result.project) return apiError(result.error || "This project was not found. Refresh Projects and try again.", result.status);
     return apiResponse(result.project);
   }
 

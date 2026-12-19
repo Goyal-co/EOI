@@ -67,20 +67,20 @@ export const POST = withApiRoute("partner.support.tickets.create", async (req: R
 
   const body = await req.json().catch(() => null);
   const parsed = supportTicketCreateSchema.safeParse(body);
-  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Invalid payload");
+  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Fill in the ticket type, subject, and message, then submit again.");
 
   const cpId = session!.user.cpId!;
   const cp = await prisma.channelPartner.findUnique({
     where: { id: cpId },
     include: { user: { select: { id: true, name: true } } },
   });
-  if (!cp) return apiError("Partner not found", 404);
+  if (!cp) return apiError("Your partner account was not found. Sign in again, then create the ticket.", 404);
 
   if (parsed.data.projectId) {
     const access = await prisma.cPProjectAccess.findUnique({
       where: { cpId_projectId: { cpId, projectId: parsed.data.projectId } },
     });
-    if (!access) return apiError("Project not assigned to this partner", 400);
+    if (!access) return apiError("That project is not assigned to your partner account. Choose an assigned project, or leave the project blank.", 400);
   }
 
   const ticket = await createSupportTicketWithRetry({

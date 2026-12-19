@@ -1,6 +1,21 @@
 import type { CRMProvider } from "../types";
 import { logger, redactPhone } from "@goyal/logger";
 
+const INDIAN_MOBILE = /^[6-9]\d{9}$/;
+
+/** CRM stores Indian mobiles as 10 digits; foreign numbers keep country-code digits. */
+function crmPhoneDigits(phone: string): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (INDIAN_MOBILE.test(digits)) return digits;
+  if (digits.length === 12 && digits.startsWith("91") && INDIAN_MOBILE.test(digits.slice(2))) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0") && INDIAN_MOBILE.test(digits.slice(1))) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
 type GoyalEoiPayload = {
   fullName: string;
   phone: string;
@@ -63,11 +78,12 @@ export function mapToGoyalEoiPayload(data: Record<string, unknown>): GoyalEoiPay
     str(data.fullName) ||
     str(data.customerName) ||
     "EOI Lead";
-  const phone =
+  const phoneRaw =
     str(data.phone) ||
     str(data.mobile) ||
     str(data.customerMobile) ||
     str(data.customerPhone);
+  const phone = phoneRaw ? crmPhoneDigits(phoneRaw) : "";
 
   if (!phone) return null;
 
@@ -215,7 +231,7 @@ async function enrichCrmUuid(params: {
   phone: string;
   leadCode?: string;
 }): Promise<string | undefined> {
-  const digits = params.phone.replace(/\D/g, "").slice(-10);
+  const digits = crmPhoneDigits(params.phone);
   const qs = new URLSearchParams({
     api_key: params.key,
     page: "1",
@@ -237,7 +253,9 @@ async function enrichCrmUuid(params: {
         : undefined) ||
       leads.find((l) => {
         const p = String(l.phone ?? "").replace(/\D/g, "");
-        return digits && p.endsWith(digits);
+        if (!digits || !p) return false;
+        if (p === digits) return true;
+        return INDIAN_MOBILE.test(digits) && p.endsWith(digits);
       });
     if (match && typeof match.id === "string" && looksLikeUuid(match.id)) {
       return match.id;

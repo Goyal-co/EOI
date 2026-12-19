@@ -22,7 +22,7 @@ export const GET = withApiRoute("partner.leads.export.get", async () => {
 
   const settings = await getSystemSettings();
   if (!settings.permissions.cpCanExportLeads) {
-    return apiError("Lead export is disabled for channel partners", 403);
+    return apiError("Lead export is turned off for channel partners. Ask admin if you need a CSV export.", 403);
   }
 
   const cpId = session!.user.cpId!;

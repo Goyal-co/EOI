@@ -10,7 +10,17 @@ import {
 import { CheckCircle, Clock, Layers3 } from "lucide-react";
 import type { LeadCreateInput } from "@goyal/types";
 import { ProjectUnitBudgetFields } from "@/components/project-unit-budget-fields";
+import { PhoneFields } from "@/components/phone-fields";
 import { usePartnerProjects } from "@/lib/hooks";
+import { composeMobile, mobileFieldError, splitMobile } from "@/lib/leads/phone";
+import {
+  customerNameFieldError,
+  emailFieldError,
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+  partnerConfirmationEmailFailure,
+} from "@/lib/leads/submit-error";
 
 const STEPS = [
   { id: "customer", title: "Customer Details", description: "Register customer interest for this project" },
@@ -94,6 +104,10 @@ export function PunchLeadModal({
   });
   const [teamMembers, setTeamMembers] = useState<Array<{ id: string; name: string }>>([]);
   const [useCustomFos, setUseCustomFos] = useState(false);
+  const [countryDial, setCountryDial] = useState("91");
+  const [nationalMobile, setNationalMobile] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ customerName?: string; mobile?: string; email?: string }>({});
+  const [attemptedContinue, setAttemptedContinue] = useState(false);
   const { addToast } = useToast();
   const qc = useQueryClient();
   const { data: session } = useSession();
@@ -124,14 +138,29 @@ export function PunchLeadModal({
         setConfirmationFlowEnabled(data.permissions?.cpConfirmationFlowEnabled !== false);
       })
       .catch(() => {
-        setConfirmationFlowEnabled(false);
+        setConfirmationFlowEnabled(true);
+        addToast({
+          type: "warning",
+          title: "Could not load confirmation settings",
+          message: "Punch will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
+        });
       });
-  }, [open]);
+  }, [open, addToast]);
 
   useEffect(() => {
     if (!open || isTeamMemberLogin) return;
-    fetch("/api/partner/team?slim=1")
-      .then((r) => r.json())
+    fetch("/api/partner/team?slim=1", { credentials: "include" })
+      .then(async (r) => {
+        const data = await r.json().catch(() => null);
+        if (!r.ok) {
+          throw new Error(
+            typeof data?.error === "string"
+              ? data.error
+              : "Could not load team members. Choose Other and type the FOS name, or refresh the page.",
+          );
+        }
+        return data;
+      })
       .then((data) => {
         if (Array.isArray(data)) {
           setTeamMembers(
@@ -141,8 +170,16 @@ export function PunchLeadModal({
           );
         }
       })
-      .catch(() => {});
-  }, [open, isTeamMemberLogin]);
+      .catch((err) => {
+        addToast({
+          type: "warning",
+          title: "Could not load team members",
+          message: err instanceof Error && err.message.trim()
+            ? err.message
+            : "Choose Other and type the FOS name, or refresh the page.",
+        });
+      });
+  }, [open, isTeamMemberLogin, addToast]);
 
   useEffect(() => {
     if (!open || !sessionTeamMemberId) return;
@@ -156,6 +193,9 @@ export function PunchLeadModal({
 
   useEffect(() => {
     if (!open || !initialLead) return;
+    const split = splitMobile(initialLead.mobile || "");
+    setCountryDial(split.dial);
+    setNationalMobile(split.national);
     setForm((current) => ({
       ...current,
       ...initialLead,
@@ -182,6 +222,11 @@ export function PunchLeadModal({
     setShowDuplicateMap(false);
     setActiveProjectId(projectId);
     setActiveProjectName(projectName);
+    const split = splitMobile(initialLead?.mobile || "");
+    setCountryDial(split.dial);
+    setNationalMobile(split.national);
+    setFieldErrors({});
+    setAttemptedContinue(false);
     setForm({
       customerName: "",
       mobile: "",
@@ -203,12 +248,19 @@ export function PunchLeadModal({
     onOpenChange(value);
   };
 
-  const canProceed =
-    step === 0
-      ? form.customerName.length >= 2
-        && /^[6-9]\d{9}$/.test(form.mobile)
-        && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
-      : true;
+  const validateStep0 = () => {
+    const nextErrors: { customerName?: string; mobile?: string; email?: string } = {};
+    const nameError = customerNameFieldError(form.customerName);
+    if (nameError) nextErrors.customerName = nameError;
+    const mobileError = mobileFieldError(countryDial, nationalMobile);
+    if (mobileError) nextErrors.mobile = mobileError;
+    const emailError = emailFieldError(form.email);
+    if (emailError) nextErrors.email = emailError;
+    setFieldErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const canProceed = step === 0 ? !showDuplicateMap : true;
 
   const selectedMapProject = useMemo(
     () => availableProjects.find((p) => p.id === duplicateMapProjectId) || null,
@@ -219,7 +271,7 @@ export function PunchLeadModal({
     if (!selectedMapProject) return;
     const seed = {
       customerName: form.customerName,
-      mobile: form.mobile,
+      mobile: composeMobile(countryDial, nationalMobile),
       email: form.email,
       configuration: form.configuration,
       fosName: form.fosName,
@@ -256,29 +308,26 @@ export function PunchLeadModal({
   };
 
   const handleSubmit = async (sendConfirmation: boolean) => {
+    if (!validateStep0()) {
+      setAttemptedContinue(true);
+      setStep(0);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/partner/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           ...form,
+          mobile: composeMobile(countryDial, nationalMobile),
           projectId: activeProjectId,
           intentType: "LEAD_ONLY",
           sendConfirmation,
         }),
       });
-      const text = await res.text();
-      let data: Record<string, unknown> = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {
-        throw new Error(
-          res.status >= 500
-            ? "Server error while punching lead. Please try again in a moment."
-            : `Unexpected response (${res.status}). Please try again.`,
-        );
-      }
+      const data = await parsePartnerApiResponse(res);
       if (!res.ok) {
         if (res.status === 409 && data.code === "DUPLICATE_LEAD") {
           setAvailableProjects((data.availableProjects as AvailableProject[]) || []);
@@ -294,7 +343,7 @@ export function PunchLeadModal({
         if (res.status === 409 && data.code === "LEAD_ID_CONFLICT") {
           addToast({
             type: "error",
-            title: "Please try again",
+            title: "Punch again",
             message:
               (typeof data.error === "string" && data.error) ||
               "Temporary lead id conflict. Punch again — this is not a duplicate customer.",
@@ -321,7 +370,7 @@ export function PunchLeadModal({
           });
           return;
         }
-        throw new Error((data.error as string) || "Failed to punch lead");
+        throw new Error(partnerApiFailureMessage(res, data, "punch this lead"));
       }
 
       setSentConfirmation(!!data.sentConfirmation);
@@ -330,10 +379,9 @@ export function PunchLeadModal({
       setAvailableProjects((data.availableProjects as AvailableProject[]) || []);
       setDevLinks((data.devConfirmationLinks as { acceptUrl: string; rejectUrl: string } | null) || null);
       setEmailWarning(
-        (data.emailError as string | undefined)
-        || (data.emailMocked
-          ? "Email was not sent — restart the server after adding BREVO_API_KEY to .env.local"
-          : null)
+        data.emailError || data.emailMocked
+          ? partnerConfirmationEmailFailure(data.emailError, data.emailMocked)
+          : null
       );
       setStep(2);
       void qc.invalidateQueries({ queryKey: ["partner", "leads"] });
@@ -346,13 +394,15 @@ export function PunchLeadModal({
         message: sendConfirmation
           ? (data.sentConfirmation
             ? "Customer will receive a confirmation email to accept interest."
-            : (typeof data.emailError === "string" && data.emailError
-              ? data.emailError
-              : "Use the dev links below or resend from Leads."))
+            : partnerConfirmationEmailFailure(data.emailError, data.emailMocked))
           : "You can send confirmation later from the leads page.",
       });
     } catch (err) {
-      addToast({ type: "error", title: "Punch failed", message: err instanceof Error ? err.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Punch failed",
+        message: partnerCatchMessage(err, "punch this lead"),
+      });
     } finally {
       setLoading(false);
     }
@@ -365,9 +415,18 @@ export function PunchLeadModal({
         currentStep={step}
         isLastStep={false}
         loading={loading}
-        canProceed={canProceed && !showDuplicateMap}
+        canProceed={canProceed}
         onPrevious={step > 0 && step < 2 ? () => setStep(step - 1) : undefined}
-        onNext={step === 0 ? () => setStep(1) : undefined}
+        onNext={
+          step === 0
+            ? () => {
+                setAttemptedContinue(true);
+                if (!validateStep0()) return;
+                setForm((current) => ({ ...current, mobile: composeMobile(countryDial, nationalMobile) }));
+                setStep(1);
+              }
+            : undefined
+        }
         nextLabel="Continue"
       >
         {showDuplicateMap && (
@@ -430,19 +489,24 @@ export function PunchLeadModal({
               onChange={(e) => setForm({ ...form, customerName: e.target.value })}
               placeholder="Full name"
               className="sm:col-span-2"
+              error={attemptedContinue ? fieldErrors.customerName : undefined}
             />
-            <Input
-              label="Mobile"
-              value={form.mobile}
-              onChange={(e) => setForm({ ...form, mobile: e.target.value })}
-              placeholder="10-digit mobile"
-            />
+            <div className="sm:col-span-2">
+              <PhoneFields
+                dial={countryDial}
+                national={nationalMobile}
+                error={attemptedContinue ? fieldErrors.mobile : undefined}
+                onDialChange={setCountryDial}
+                onNationalChange={setNationalMobile}
+              />
+            </div>
             <Input
               label="Email"
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="customer@email.com"
+              error={attemptedContinue ? fieldErrors.email : undefined}
             />
             {isTeamMemberLogin ? (
               <Input
@@ -537,15 +601,15 @@ export function PunchLeadModal({
                 </Button>
               ) : confirmationFlowEnabled ? (
                 <>
-                  <Button variant="outline" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(false)}>
+                  <Button variant="outline" loading={loading} onClick={() => handleSubmit(false)}>
                     Save as Draft
                   </Button>
-                  <Button variant="gold" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(true)}>
+                  <Button variant="gold" loading={loading} onClick={() => handleSubmit(true)}>
                     Punch Lead &amp; Send Confirmation
                   </Button>
                 </>
               ) : (
-                <Button variant="gold" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(false)}>
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit(false)}>
                   Punch Lead
                 </Button>
               )}

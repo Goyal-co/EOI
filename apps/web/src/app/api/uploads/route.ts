@@ -25,18 +25,18 @@ export const POST = withApiRoute("uploads.create", async (req: Request) => {
     isAdmin ? ADMIN_UPLOAD_WINDOW_MS : DEFAULT_UPLOAD_WINDOW_MS,
   );
   if (!limited.ok) {
-    return apiError("Too many upload requests. Try again later.", 429);
+    return apiError("Too many upload requests. Wait a few minutes, then upload again.", 429);
   }
 
   const form = await req.formData();
   const file = form.get("file");
   const type = String(form.get("type") || "") as DocumentType;
   if (!(file instanceof File) || !type) {
-    return apiError("file and type are required", 400);
+    return apiError("Choose a file to upload, then try again.", 400);
   }
 
   if (!DocumentService.canRoleUploadType(role, type)) {
-    return apiError("You are not allowed to upload this document type", 403);
+    return apiError("You cannot upload this document type from your partner account. Use a PDF, JPEG, or PNG for EOI documents and cancelled cheques.", 403);
   }
 
   const mimeType = inferMimeType(file);

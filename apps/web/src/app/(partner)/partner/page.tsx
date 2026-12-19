@@ -58,8 +58,8 @@ const KPI_CONFIG = [
 export default function PartnerDashboardPage() {
   const router = useRouter();
   const { isOwner } = useRequirePartnerAccess();
-  const { data: analytics, isLoading: analyticsLoading } = usePartnerAnalytics();
-  const { data: projects, isLoading: projectsLoading } = usePartnerProjects();
+  const { data: analytics, isLoading: analyticsLoading, error: analyticsError, isError: analyticsFailed } = usePartnerAnalytics();
+  const { data: projects, isLoading: projectsLoading, error: projectsError, isError: projectsFailed } = usePartnerProjects();
   const [projectFilter, setProjectFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -99,7 +99,7 @@ export default function PartnerDashboardPage() {
     return f;
   }, [projectFilter, fromDate, toDate, teamFilter]);
 
-  const { data: leadsData, isLoading: leadsLoading } = usePartnerLeads({
+  const { data: leadsData, isLoading: leadsLoading, error: leadsError, isError: leadsFailed } = usePartnerLeads({
     ...leadFilters,
     pageSize: "20",
   });
@@ -174,6 +174,12 @@ export default function PartnerDashboardPage() {
       />
 
       {/* KPIs immediately after header — primary dashboard signal */}
+      {analyticsFailed ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          {analyticsError instanceof Error ? analyticsError.message : "Could not load dashboard numbers. Refresh the page and try again."}
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         {analyticsLoading ? (
           Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)
@@ -206,6 +212,10 @@ export default function PartnerDashboardPage() {
         {projectsLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)}
+          </div>
+        ) : projectsFailed ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            {projectsError instanceof Error ? projectsError.message : "Could not load assigned projects. Refresh the page and try again."}
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -251,6 +261,10 @@ export default function PartnerDashboardPage() {
         <div className="lg:hidden space-y-3">
           {leadsLoading ? (
             <CardSkeleton />
+          ) : leadsFailed ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+              {leadsError instanceof Error ? leadsError.message : "Could not load recent leads. Refresh the page and try again."}
+            </div>
           ) : recentLeads.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
               No leads yet
@@ -278,6 +292,11 @@ export default function PartnerDashboardPage() {
           )}
         </div>
         <div className="hidden lg:block">
+          {leadsFailed ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+              {leadsError instanceof Error ? leadsError.message : "Could not load recent leads. Refresh the page and try again."}
+            </div>
+          ) : (
           <DataTable
             columns={[
               { key: "customerName", header: "Customer" },
@@ -305,6 +324,7 @@ export default function PartnerDashboardPage() {
             emptyDescription="Submit an EOI to register your first lead"
             onRowClick={() => router.push("/partner/leads")}
           />
+          )}
         </div>
       </div>
 

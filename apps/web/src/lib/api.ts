@@ -92,7 +92,10 @@ export function withApiRoute<T extends (req: any, ctx?: any) => Promise<Response
           cause,
         );
         return NextResponse.json(
-          { error: "Internal server error", code: "INTERNAL_ERROR" },
+          {
+            error: "The server could not complete this request. Wait a moment and try again. If it keeps failing, contact support with the time of this attempt.",
+            code: "INTERNAL_ERROR",
+          },
           { status: 500 },
         );
       }
@@ -102,9 +105,17 @@ export function withApiRoute<T extends (req: any, ctx?: any) => Promise<Response
 
 export async function withAuth(roles?: UserRole[]) {
   const session = await getSession();
-  if (!session?.user) return { error: apiError("Unauthorized", 401), session: null };
+  if (!session?.user) {
+    return {
+      error: apiError("Your session expired. Sign in again, then retry this action.", 401),
+      session: null,
+    };
+  }
   if (roles && !roles.includes(session.user.role)) {
-    return { error: apiError("Forbidden", 403), session: null };
+    return {
+      error: apiError("You do not have permission to do this. Ask admin to check your account and project access.", 403),
+      session: null,
+    };
   }
   return { error: null, session };
 }
@@ -117,14 +128,14 @@ export async function requireApprovedCP(session: {
   user: { role: string; cpId?: string; teamMemberId?: string };
 }) {
   if (!PARTNER_PORTAL_ROLES.includes(session.user.role as UserRole) || !session.user.cpId) {
-    return apiError("Forbidden", 403);
+    return apiError("You do not have permission to use the partner portal. Sign in with an approved channel partner account.", 403);
   }
   const cp = await prisma.channelPartner.findUnique({
     where: { id: session.user.cpId },
     select: { status: true },
   });
   if (!cp || cp.status !== "APPROVED") {
-    return apiError("Channel Partner account not approved", 403);
+    return apiError("This channel partner account is not approved yet. Wait for admin approval, or contact support if you were already approved.", 403);
   }
   if (session.user.role === "CP_TEAM_MEMBER") {
     const member = await prisma.cPTeamMember.findFirst({
@@ -137,7 +148,7 @@ export async function requireApprovedCP(session: {
       select: { id: true },
     });
     if (!member) {
-      return apiError("Team member access is not active", 403);
+      return apiError("This team member login is inactive. Ask the channel partner owner to reactivate the account, then sign in again.", 403);
     }
   }
   return null;
@@ -145,7 +156,7 @@ export async function requireApprovedCP(session: {
 
 export async function requirePartnerOwner(session: { user: { role: string } }) {
   if (session.user.role !== "CHANNEL_PARTNER") {
-    return apiError("Only the channel partner owner can perform this action", 403);
+    return apiError("Only the channel partner owner can do this. Ask the owner to complete the action, or sign in with the owner account.", 403);
   }
   return null;
 }

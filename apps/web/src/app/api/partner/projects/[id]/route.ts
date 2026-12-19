@@ -13,7 +13,7 @@ export const GET = withApiRoute(
     const { id: rawId } = await params;
     const id = decodeURIComponent(String(rawId || "")).trim();
     const result = await getAssignedPartnerProject(session!, id);
-    if (result.error || !result.project) return apiError(result.error || "Project not found", result.status);
+    if (result.error || !result.project) return apiError(result.error || "This project was not found. Refresh Projects and try again.", result.status);
     return apiResponse(result.project);
   },
 );

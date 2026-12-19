@@ -25,11 +25,15 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ email }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed");
+      if (!res.ok) throw new Error(data.error || "Could not send the reset email. Check the email address and try again.");
       setSent(true);
       addToast({ type: "success", title: "Check your email", message: data.message });
     } catch (err) {
-      addToast({ type: "error", title: "Request failed", message: err instanceof Error ? err.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Could not send reset email",
+        message: err instanceof Error ? err.message : "Check your connection and try again.",
+      });
     } finally {
       setLoading(false);
     }

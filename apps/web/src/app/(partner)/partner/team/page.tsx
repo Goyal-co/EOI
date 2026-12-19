@@ -7,6 +7,12 @@ import {
 } from "@goyal/ui";
 import { Plus, Users } from "lucide-react";
 import { useRequirePartnerAccess } from "@/lib/use-require-partner";
+import {
+  emailFieldError,
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+} from "@/lib/leads/submit-error";
 
 interface Performance {
   totalLeads: number;
@@ -61,6 +67,8 @@ export default function PartnerTeamPage() {
   const [editing, setEditing] = useState<TeamMemberRow | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [attemptedSave, setAttemptedSave] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; email?: string; mobile?: string }>({});
 
   const canManage = Boolean(payload?.canManage && isOwner);
   const members = payload?.members || [];
@@ -68,12 +76,16 @@ export default function PartnerTeamPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/partner/team");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load team");
+      const res = await fetch("/api/partner/team", { credentials: "include" });
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "load the team list"));
       setPayload(data);
     } catch (e) {
-      addToast({ type: "error", title: "Load failed", message: e instanceof Error ? e.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Could not load team",
+        message: partnerCatchMessage(e, "load the team list"),
+      });
     } finally {
       setLoading(false);
     }
@@ -86,6 +98,8 @@ export default function PartnerTeamPage() {
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm);
+    setAttemptedSave(false);
+    setFieldErrors({});
     setModalOpen(true);
   };
 
@@ -99,10 +113,27 @@ export default function PartnerTeamPage() {
       teamLeaderId: row.teamLeaderId || "",
       memberIds: (row.directReports || []).map((r) => r.id),
     });
+    setAttemptedSave(false);
+    setFieldErrors({});
     setModalOpen(true);
   };
 
   const save = async () => {
+    const nextErrors: { name?: string; email?: string; mobile?: string } = {};
+    if (form.name.trim().length < 2) {
+      nextErrors.name = "Enter the team member's full name (at least 2 characters).";
+    }
+    if (form.email.trim()) {
+      const emailError = emailFieldError(form.email);
+      if (emailError) nextErrors.email = "Enter a valid team member email, for example name@email.com.";
+    }
+    if (form.mobile.trim() && !/^[6-9]\d{9}$/.test(form.mobile.trim())) {
+      nextErrors.mobile = "Enter a 10-digit Indian mobile number starting with 6, 7, 8, or 9.";
+    }
+    setAttemptedSave(true);
+    setFieldErrors(nextErrors);
+    if (nextErrors.name || nextErrors.email || nextErrors.mobile) return;
+
     setSaving(true);
     try {
       const url = editing ? `/api/partner/team/${editing.id}` : "/api/partner/team";
@@ -126,10 +157,11 @@ export default function PartnerTeamPage() {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Save failed");
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "save this team member"));
       addToast({
         type: "success",
         title: editing ? "Member updated" : "Member added",
@@ -138,7 +170,11 @@ export default function PartnerTeamPage() {
       setModalOpen(false);
       load();
     } catch (e) {
-      addToast({ type: "error", title: "Save failed", message: e instanceof Error ? e.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Could not save team member",
+        message: partnerCatchMessage(e, "save this team member"),
+      });
     } finally {
       setSaving(false);
     }
@@ -146,10 +182,14 @@ export default function PartnerTeamPage() {
 
   const deactivate = async (row: TeamMemberRow) => {
     if (!confirm(`Deactivate ${row.name}?`)) return;
-    const res = await fetch(`/api/partner/team/${row.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/partner/team/${row.id}`, { method: "DELETE", credentials: "include" });
     if (!res.ok) {
-      const data = await res.json();
-      addToast({ type: "error", title: "Failed", message: data.error });
+      const data = await parsePartnerApiResponse(res);
+      addToast({
+        type: "error",
+        title: "Could not deactivate team member",
+        message: partnerApiFailureMessage(res, data, "deactivate this team member"),
+      });
       return;
     }
     addToast({ type: "success", title: "Member deactivated" });
@@ -308,9 +348,9 @@ export default function PartnerTeamPage() {
           title={editing ? "Edit team member" : "Add team member"}
         >
           <div className="grid gap-4">
-            <Input label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <Input label="Email (login invite)" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <Input label="Mobile" value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="10-digit mobile" />
+            <Input label="Name" value={form.name} error={attemptedSave ? fieldErrors.name : undefined} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <Input label="Email (login invite)" type="email" value={form.email} error={attemptedSave ? fieldErrors.email : undefined} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <Input label="Mobile" value={form.mobile} error={attemptedSave ? fieldErrors.mobile : undefined} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="10-digit mobile" />
             <Select
               label="Role"
               value={form.jobRole}
@@ -374,7 +414,7 @@ export default function PartnerTeamPage() {
             )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
-              <Button variant="gold" loading={saving} onClick={save} disabled={form.name.trim().length < 2}>
+              <Button variant="gold" loading={saving} onClick={save}>
                 {editing ? "Save changes" : "Add member"}
               </Button>
             </div>

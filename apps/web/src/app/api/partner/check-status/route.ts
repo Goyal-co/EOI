@@ -4,19 +4,19 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const checkStatusSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email("Enter a valid email address, for example name@email.com."),
 });
 
 export const POST = withApiRoute("partner.check-status.post", async (req: Request) => {
   const ip = getClientIp(req);
   const limited = rateLimit(`check-status:${ip}`, 10, 60 * 60 * 1000);
   if (!limited.ok) {
-    return apiError("Too many requests. Try again later.", 429);
+    return apiError("Too many login status checks. Wait a few minutes, then try again.", 429);
   }
 
   const body = await req.json();
   const parsed = checkStatusSchema.safeParse(body);
-  if (!parsed.success) return apiError("Valid email is required");
+  if (!parsed.success) return apiError("Enter a valid email address, for example name@email.com.");
 
   const user = await prisma.user.findFirst({
     where: { email: { equals: parsed.data.email.trim(), mode: "insensitive" } },

@@ -62,13 +62,13 @@ export default function PartnerPortalGuidePage() {
       try {
         const res = await fetch("/api/partner/portal-guide");
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to load guides");
+        if (!res.ok) throw new Error(data.error || "Could not load portal guides. Refresh the page and try again.");
         if (cancelled) return;
         setFeatured(data.featured ?? null);
         setGuides(Array.isArray(data.guides) ? data.guides : []);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : "Failed to load");
+          setError(e instanceof Error ? e.message : "Could not load portal guides. Refresh the page and try again.");
         }
       } finally {
         if (!cancelled) setLoading(false);

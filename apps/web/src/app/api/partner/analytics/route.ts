@@ -12,7 +12,7 @@ export const GET = withApiRoute("partner.analytics.get", async () => {
 
   const settings = await getSystemSettings();
   if (!settings.permissions.cpCanViewAnalytics) {
-    return apiError("Analytics access is disabled for channel partners", 403);
+    return apiError("Dashboard analytics are turned off for channel partners. Ask admin if you need these numbers.", 403);
   }
 
   const cpId = session!.user.cpId!;

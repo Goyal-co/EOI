@@ -22,6 +22,11 @@ import {
 import { LayoutGrid, List } from "lucide-react";
 import { usePartnerEOIs } from "@/lib/hooks";
 import { uploadViaPresign } from "@/lib/uploads/client-upload";
+import {
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+} from "@/lib/leads/submit-error";
 
 interface EOI {
   id: string;
@@ -48,7 +53,7 @@ type UploadedDoc = {
 function PartnerEOIsContent() {
   const searchParams = useSearchParams();
   const statusFilter = searchParams.get("status") || undefined;
-  const { data, isLoading } = usePartnerEOIs(statusFilter);
+  const { data, isLoading, error: eoisError, isError: eoisFailed } = usePartnerEOIs(statusFilter);
   const allEois = (data as EOI[] | undefined) || [];
   const [view, setView] = useState<"cards" | "table">("cards");
   const [searchQuery, setSearchQuery] = useState("");
@@ -97,6 +102,7 @@ function PartnerEOIsContent() {
       const res = await fetch(`/api/partner/eois/${selected.id}/documents`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           type: kind,
           fileName: uploaded.fileName,
@@ -105,8 +111,8 @@ function PartnerEOIsContent() {
           mimeType: uploaded.mimeType,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "save this document"));
       const doc: UploadedDoc = {
         fileUrl: uploaded.fileUrl,
         fileName: uploaded.fileName,
@@ -121,7 +127,7 @@ function PartnerEOIsContent() {
       addToast({
         type: "error",
         title: "Upload failed",
-        message: e instanceof Error ? e.message : "Try again",
+        message: partnerCatchMessage(e, "upload this document"),
       });
     } finally {
       setUploadingDoc(null);
@@ -131,14 +137,21 @@ function PartnerEOIsContent() {
   const resubmit = async () => {
     if (!selected) return;
     if (!eoiDocument || !chequeDocument) {
-      addToast({ type: "error", title: "Both documents are required" });
+      addToast({
+        type: "error",
+        title: "Both documents are required",
+        message: "Upload both the EOI document and cancelled cheque, then resubmit.",
+      });
       return;
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/partner/eois/${selected.id}/resubmit`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Resubmit failed");
+      const res = await fetch(`/api/partner/eois/${selected.id}/resubmit`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "resubmit this EOI"));
       addToast({ type: "success", title: "EOI resubmitted", message: "Sent back for admin review." });
       setSelected(null);
       void qc.invalidateQueries({ queryKey: ["partner", "eois"] });
@@ -146,7 +159,7 @@ function PartnerEOIsContent() {
       addToast({
         type: "error",
         title: "Resubmit failed",
-        message: e instanceof Error ? e.message : "Try again",
+        message: partnerCatchMessage(e, "resubmit this EOI"),
       });
     } finally {
       setSaving(false);
@@ -188,6 +201,11 @@ function PartnerEOIsContent() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
         </div>
+      ) : eoisFailed ? (
+        <EmptyState
+          title="Could not load EOIs"
+          description={eoisError instanceof Error ? eoisError.message : "Refresh the page and try again. If it keeps failing, sign in again."}
+        />
       ) : eois.length === 0 ? (
         <EmptyState
           title={searchQuery ? "No matching EOIs" : "No EOIs yet"}

@@ -9,7 +9,17 @@ import {
 import { CheckCircle, Clock, Layers3 } from "lucide-react";
 import type { LeadCreateInput } from "@goyal/types";
 import { ProjectUnitBudgetFields } from "@/components/project-unit-budget-fields";
+import { PhoneFields } from "@/components/phone-fields";
 import { usePartnerProjects } from "@/lib/hooks";
+import { composeMobile, mobileFieldError, splitMobile } from "@/lib/leads/phone";
+import {
+  customerNameFieldError,
+  emailFieldError,
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+  partnerConfirmationEmailFailure,
+} from "@/lib/leads/submit-error";
 import { uploadViaPresign } from "@/lib/uploads/client-upload";
 
 const CUSTOMER_STEPS = [
@@ -99,6 +109,18 @@ export function SubmitEOIModal({
   const [eoiDocument, setEoiDocument] = useState<UploadedDoc | null>(null);
   const [chequeDocument, setChequeDocument] = useState<UploadedDoc | null>(null);
   const [uploadingDoc, setUploadingDoc] = useState<"EOI_DOCUMENT" | "CHEQUE" | null>(null);
+  const [countryDial, setCountryDial] = useState("91");
+  const [nationalMobile, setNationalMobile] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{
+    customerName?: string;
+    mobile?: string;
+    email?: string;
+    configuration?: string;
+    fosName?: string;
+    documents?: string;
+  }>({});
+  const [attemptedContinue, setAttemptedContinue] = useState(false);
+  const [attemptedDocuments, setAttemptedDocuments] = useState(false);
   const [form, setForm] = useState<LeadCreateInput>({
     customerName: "",
     mobile: "",
@@ -146,12 +168,20 @@ export function SubmitEOIModal({
         setConfirmationFlowEnabled(data.permissions?.cpConfirmationFlowEnabled !== false);
       })
       .catch(() => {
-        setConfirmationFlowEnabled(false);
+        setConfirmationFlowEnabled(true);
+        addToast({
+          type: "warning",
+          title: "Could not load confirmation settings",
+          message: "EOI submit will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
+        });
       });
-  }, [open, isCpFilled]);
+  }, [open, isCpFilled, addToast]);
 
   useEffect(() => {
     if (!open || !initialLead) return;
+    const split = splitMobile(initialLead.mobile || "");
+    setCountryDial(split.dial);
+    setNationalMobile(split.national);
     setForm((current) => ({
       ...current,
       ...initialLead,
@@ -182,6 +212,12 @@ export function SubmitEOIModal({
     setShowDuplicateMap(false);
     setActiveProjectId(projectId);
     setActiveProjectName(projectName);
+    const split = splitMobile(initialLead?.mobile || "");
+    setCountryDial(split.dial);
+    setNationalMobile(split.national);
+    setFieldErrors({});
+    setAttemptedContinue(false);
+    setAttemptedDocuments(false);
     setForm({
       customerName: "",
       mobile: "",
@@ -202,16 +238,50 @@ export function SubmitEOIModal({
     onOpenChange(value);
   };
 
-  const canProceed =
-    step === 0
-      ? form.customerName.length >= 2
-        && /^[6-9]\d{9}$/.test(form.mobile)
-        && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
-        && (form.configuration?.length ?? 0) >= 1
-        && (form.fosName?.length ?? 0) >= 1
-      : isCpFilled && step === 1
-        ? Boolean(eoiDocument && chequeDocument)
-        : true;
+  const validateStep0 = () => {
+    const nextErrors: {
+      customerName?: string;
+      mobile?: string;
+      email?: string;
+      configuration?: string;
+      fosName?: string;
+    } = {};
+    const nameError = customerNameFieldError(form.customerName);
+    if (nameError) nextErrors.customerName = nameError;
+    const mobileError = mobileFieldError(countryDial, nationalMobile);
+    if (mobileError) nextErrors.mobile = mobileError;
+    const emailError = emailFieldError(form.email);
+    if (emailError) nextErrors.email = emailError;
+    if (
+      Array.isArray(activeUnitPreferences)
+      && activeUnitPreferences.length > 0
+      && (form.configuration?.length ?? 0) < 1
+    ) {
+      nextErrors.configuration = "Select a unit preference.";
+    }
+    if ((form.fosName?.trim().length ?? 0) < 1) nextErrors.fosName = "Enter the field officer (FOS) name.";
+    setFieldErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const canProceed = !showDuplicateMap;
+
+  const validateDocuments = () => {
+    if (!isCpFilled) return true;
+    if (eoiDocument && chequeDocument) {
+      setFieldErrors((current) => ({ ...current, documents: undefined }));
+      return true;
+    }
+    const missing = [
+      !eoiDocument ? "EOI document" : null,
+      !chequeDocument ? "cancelled cheque" : null,
+    ].filter(Boolean);
+    setFieldErrors((current) => ({
+      ...current,
+      documents: `Upload the ${missing.join(" and ")} before continuing.`,
+    }));
+    return false;
+  };
 
   const uploadCpDoc = async (kind: "EOI_DOCUMENT" | "CHEQUE", file: File) => {
     setUploadingDoc(kind);
@@ -230,7 +300,10 @@ export function SubmitEOIModal({
       addToast({
         type: "error",
         title: "Upload failed",
-        message: e instanceof Error ? e.message : "Try again",
+        message:
+          e instanceof Error && e.message.trim()
+            ? e.message
+            : "Could not upload the file. Use a PDF, JPEG, or PNG under 10MB and try again.",
       });
     } finally {
       setUploadingDoc(null);
@@ -246,7 +319,7 @@ export function SubmitEOIModal({
     if (!selectedMapProject) return;
     const seed = {
       customerName: form.customerName,
-      mobile: form.mobile,
+      mobile: composeMobile(countryDial, nationalMobile),
       email: form.email,
       configuration: form.configuration,
       fosName: form.fosName,
@@ -283,17 +356,29 @@ export function SubmitEOIModal({
   };
 
   const handleSubmit = async (sendConfirmation: boolean) => {
+    if (!validateStep0()) {
+      setStep(0);
+      setAttemptedContinue(true);
+      return;
+    }
     setLoading(true);
     try {
       const payload: Record<string, unknown> = {
         ...form,
+        mobile: composeMobile(countryDial, nationalMobile),
         projectId: activeProjectId,
         intentType: "EOI",
         sendConfirmation: isCpFilled ? false : sendConfirmation,
       };
       if (isCpFilled) {
-        if (!eoiDocument || !chequeDocument) {
-          addToast({ type: "error", title: "Documents required", message: "Upload EOI document and cancelled cheque" });
+        if (!validateDocuments() || !eoiDocument || !chequeDocument) {
+          setAttemptedDocuments(true);
+          setStep(1);
+          addToast({
+            type: "error",
+            title: "Documents required",
+            message: "Upload both the EOI document and cancelled cheque, then submit again.",
+          });
           setLoading(false);
           return;
         }
@@ -312,19 +397,10 @@ export function SubmitEOIModal({
       const res = await fetch("/api/partner/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
-      const text = await res.text();
-      let data: Record<string, unknown> = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {
-        throw new Error(
-          res.status >= 500
-            ? "Server error while submitting EOI. Please try again in a moment."
-            : `Unexpected response (${res.status}). Please try again.`,
-        );
-      }
+      const data = await parsePartnerApiResponse(res);
       if (!res.ok) {
         if (res.status === 409 && data.code === "DUPLICATE_LEAD") {
           setAvailableProjects((data.availableProjects as AvailableProject[]) || []);
@@ -340,7 +416,7 @@ export function SubmitEOIModal({
         if (res.status === 409 && data.code === "LEAD_ID_CONFLICT") {
           addToast({
             type: "error",
-            title: "Please try again",
+            title: "Submit again",
             message:
               (typeof data.error === "string" && data.error) ||
               "Temporary lead id conflict. Submit again — this is not a duplicate customer.",
@@ -367,7 +443,7 @@ export function SubmitEOIModal({
           });
           return;
         }
-        throw new Error((data.error as string) || "Failed to submit");
+        throw new Error(partnerApiFailureMessage(res, data, "submit this EOI"));
       }
 
       setSentConfirmation(!!data.sentConfirmation);
@@ -377,10 +453,9 @@ export function SubmitEOIModal({
       setAvailableProjects((data.availableProjects as AvailableProject[]) || []);
       setDevLinks((data.devConfirmationLinks as { acceptUrl: string; rejectUrl: string } | null) || null);
       setEmailWarning(
-        (data.emailError as string | undefined)
-        || (data.emailMocked
-          ? "Email was not sent — restart the server after adding BREVO_API_KEY to .env.local"
-          : null)
+        data.emailError || data.emailMocked
+          ? partnerConfirmationEmailFailure(data.emailError, data.emailMocked)
+          : null
       );
       setStep(successStep);
       void qc.invalidateQueries({ queryKey: ["partner", "leads"] });
@@ -398,21 +473,19 @@ export function SubmitEOIModal({
           title: sendConfirmation
             ? data.sentConfirmation
               ? "Confirmation sent"
-              : data.emailMocked
-                ? "Lead saved — email not sent (mock mode)"
-                : "Lead saved — email failed"
+              : "Lead saved — email not sent"
             : "Customer saved",
           message: data.sentConfirmation
-            ? "Confirmation email sent to the customer via Brevo"
-            : (typeof data.emailError === "string" && data.emailError
-              ? data.emailError
-              : (data.emailMocked
-                ? "Restart the dev server so BREVO_API_KEY loads. Use the dev links below meanwhile."
-                : "Lead saved but email could not be sent. Use the dev links below or resend from Leads.")),
+            ? "Customer will receive a confirmation email to accept interest."
+            : partnerConfirmationEmailFailure(data.emailError, data.emailMocked),
         });
       }
     } catch (err) {
-      addToast({ type: "error", title: "Submission failed", message: err instanceof Error ? err.message : "Try again" });
+      addToast({
+        type: "error",
+        title: "Submission failed",
+        message: partnerCatchMessage(err, "submit this EOI"),
+      });
     } finally {
       setLoading(false);
     }
@@ -428,12 +501,23 @@ export function SubmitEOIModal({
         currentStep={step}
         isLastStep={false}
         loading={loading}
-        canProceed={canProceed && !showDuplicateMap}
+        canProceed={canProceed}
         onPrevious={step > 0 && step < successStep ? () => setStep(step - 1) : undefined}
         onNext={
-          step === 0 || (isCpFilled && step === 1)
-            ? () => setStep(step + 1)
-            : undefined
+          step === 0
+            ? () => {
+                setAttemptedContinue(true);
+                if (!validateStep0()) return;
+                setForm((current) => ({ ...current, mobile: composeMobile(countryDial, nationalMobile) }));
+                setStep(1);
+              }
+            : isCpFilled && step === 1
+              ? () => {
+                  setAttemptedDocuments(true);
+                  if (!validateDocuments()) return;
+                  setStep(step + 1);
+                }
+              : undefined
         }
         nextLabel="Continue"
       >
@@ -497,26 +581,35 @@ export function SubmitEOIModal({
               onChange={(e) => setForm({ ...form, customerName: e.target.value })}
               placeholder="Full name"
               className="sm:col-span-2"
+              error={attemptedContinue ? fieldErrors.customerName : undefined}
             />
-            <Input
-              label="Mobile"
-              value={form.mobile}
-              onChange={(e) => setForm({ ...form, mobile: e.target.value })}
-              placeholder="10-digit mobile"
-            />
+            <div className="sm:col-span-2">
+              <PhoneFields
+                dial={countryDial}
+                national={nationalMobile}
+                error={attemptedContinue ? fieldErrors.mobile : undefined}
+                onDialChange={setCountryDial}
+                onNationalChange={setNationalMobile}
+              />
+            </div>
             <Input
               label="Email"
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="customer@email.com"
+              error={attemptedContinue ? fieldErrors.email : undefined}
             />
             <Input
               label="FOS Name"
               value={form.fosName || ""}
               onChange={(e) => setForm({ ...form, fosName: e.target.value })}
               placeholder="Field officer name"
+              error={attemptedContinue ? fieldErrors.fosName : undefined}
             />
+            {attemptedContinue && fieldErrors.configuration ? (
+              <p className="text-xs text-error sm:col-span-2">{fieldErrors.configuration}</p>
+            ) : null}
             <ProjectUnitBudgetFields
               projectId={activeProjectId}
               configuration={form.configuration || ""}
@@ -573,7 +666,7 @@ export function SubmitEOIModal({
                   addToast({
                     type: "error",
                     title: "File too large",
-                    message: `${file.name} exceeds ${Math.round(max / (1024 * 1024))}MB`,
+                    message: `${file.name} is larger than ${Math.round(max / (1024 * 1024))}MB. Upload a smaller PDF, JPEG, or PNG.`,
                   })
                 }
               />
@@ -600,11 +693,14 @@ export function SubmitEOIModal({
                   addToast({
                     type: "error",
                     title: "File too large",
-                    message: `${file.name} exceeds ${Math.round(max / (1024 * 1024))}MB`,
+                    message: `${file.name} exceeds ${Math.round(max / (1024 * 1024))}MB. Upload a smaller PDF, JPEG, or PNG.`,
                   })
                 }
               />
             </div>
+            {attemptedDocuments && fieldErrors.documents ? (
+              <p className="text-xs text-error">{fieldErrors.documents}</p>
+            ) : null}
           </div>
         )}
 
@@ -644,8 +740,15 @@ export function SubmitEOIModal({
                 <Button
                   variant="gold"
                   loading={loading}
-                  disabled={!canProceed || !eoiDocument || !chequeDocument}
-                  onClick={() => handleSubmit(false)}
+                  disabled={!canProceed}
+                  onClick={() => {
+                    setAttemptedDocuments(true);
+                    if (!validateDocuments()) {
+                      setStep(1);
+                      return;
+                    }
+                    void handleSubmit(false);
+                  }}
                 >
                   Submit EOI
                 </Button>
@@ -655,15 +758,15 @@ export function SubmitEOIModal({
                 </Button>
               ) : confirmationFlowEnabled ? (
                 <>
-                  <Button variant="outline" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(false)}>
+                  <Button variant="outline" loading={loading} onClick={() => handleSubmit(false)}>
                     Save as Draft
                   </Button>
-                  <Button variant="gold" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(true)}>
+                  <Button variant="gold" loading={loading} onClick={() => handleSubmit(true)}>
                     Send Confirmation
                   </Button>
                 </>
               ) : (
-                <Button variant="gold" loading={loading} disabled={!canProceed} onClick={() => handleSubmit(false)}>
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit(false)}>
                   Submit EOI
                 </Button>
               )}

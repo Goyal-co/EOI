@@ -97,7 +97,7 @@ const accessInclude = {
 export async function getAssignedPartnerProject(session: PartnerSession, projectId: string) {
   const cpId = session.user.cpId!;
   const id = projectId.trim();
-  if (!id) return { error: "Project id is required" as const, status: 400 as const, project: null };
+  if (!id) return { error: "This link is missing the project id. Open the project again from Projects." as const, status: 400 as const, project: null };
 
   let access = await prisma.cPProjectAccess.findFirst({
     where: { cpId, projectId: id },
@@ -127,12 +127,12 @@ export async function getAssignedPartnerProject(session: PartnerSession, project
     });
     if (exists) {
       return {
-        error: "Project exists but is not assigned to your partner account" as const,
+        error: "This project exists but is not assigned to your partner account. Ask admin to assign it, then refresh the page." as const,
         status: 404 as const,
         project: null,
       };
     }
-    return { error: "Project not found or not assigned" as const, status: 404 as const, project: null };
+    return { error: "This project was not found or is not assigned to your partner account. Refresh Projects, or ask admin to assign it." as const, status: 404 as const, project: null };
   }
 
   const resolvedId = access.project.id;

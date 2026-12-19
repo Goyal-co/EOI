@@ -62,7 +62,7 @@ export default function PartnerRegisterPage() {
       body: JSON.stringify({ step: s, data }),
     });
     const json = await res.json();
-    if (!res.ok) throw new Error(json.error || "Validation failed");
+    if (!res.ok) throw new Error(json.error || "Check the highlighted registration fields and try again.");
     return json;
   };
 
@@ -104,13 +104,19 @@ export default function PartnerRegisterPage() {
 
         const res = await fetch("/api/partner/register", { method: "POST", body: form });
         const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Registration failed");
+        if (!res.ok) throw new Error(json.error || "Could not submit registration. Check the uploaded documents and try again.");
 
         addToast({ type: "success", title: "Registration submitted", message: "Your account is pending admin approval" });
         router.push(`/partner/pending-approval?email=${encodeURIComponent(step1.email)}`);
       }
     } catch (err) {
-      addToast({ type: "error", title: "Error", message: err instanceof Error ? err.message : "Something went wrong" });
+      addToast({
+        type: "error",
+        title: "Registration failed",
+        message: err instanceof Error && err.message.trim()
+          ? err.message
+          : "Could not submit registration. Check your connection and try again.",
+      });
     } finally {
       setLoading(false);
     }

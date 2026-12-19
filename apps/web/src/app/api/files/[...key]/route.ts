@@ -55,11 +55,16 @@ function canReadKey(
 export const GET = withApiRoute("files.get", async (req: Request, { params }: { params: Promise<{ key: string[] }> }) => {
   const { key: segments } = await params;
   const key = (segments || []).map((part) => decodeURIComponent(part)).join("/");
-  if (!isSafeObjectKey(key)) return apiError("Not found", 404);
+  if (!isSafeObjectKey(key)) return apiError("This file link is not valid. Open the project again and download the file from there.", 404);
 
   const session = await auth();
   if (!canReadKey(key, session)) {
-    return apiError(session?.user ? "Forbidden" : "Unauthorized", session?.user ? 403 : 401);
+    return apiError(
+      session?.user
+        ? "You do not have permission to open this file. Ask admin to check your project access."
+        : "Your session expired. Sign in again, then open the file.",
+      session?.user ? 403 : 401,
+    );
   }
 
   try {
@@ -71,6 +76,6 @@ export const GET = withApiRoute("files.get", async (req: Request, { params }: { 
       disposition,
     });
   } catch (cause) {
-    return apiError("File not found", 404, undefined, { cause });
+    return apiError("This file is missing from storage. Ask admin to re-upload it, then try again.", 404, undefined, { cause });
   }
 });

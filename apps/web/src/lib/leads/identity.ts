@@ -69,7 +69,7 @@ export async function resolveOrCreateLeadIdentity(params: {
             identityId: null,
             OR: [
               { customerMobile: phone },
-              { customerMobile: { endsWith: phone } },
+              ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
               { customerEmail: { equals: emailLower, mode: "insensitive" } },
               { leadId: existing.leadId },
             ],
@@ -92,7 +92,7 @@ export async function resolveOrCreateLeadIdentity(params: {
       leadId: { not: null },
       OR: [
         { customerMobile: phone },
-        { customerMobile: { endsWith: phone } },
+        ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
         { customerEmail: { equals: emailLower, mode: "insensitive" } },
       ],
     },
@@ -133,7 +133,7 @@ export async function resolveOrCreateLeadIdentity(params: {
             identityId: null,
             OR: [
               { customerMobile: phone },
-              { customerMobile: { endsWith: phone } },
+              ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
               { customerEmail: { equals: emailLower, mode: "insensitive" } },
               { leadId: publicLeadId },
             ],
@@ -160,7 +160,7 @@ export async function resolveOrCreateLeadIdentity(params: {
 
   throw lastError instanceof Error
     ? lastError
-    : new Error("Failed to allocate a unique partner lead id");
+    : new Error("Could not allocate a unique lead id. Punch again — this is not a duplicate customer.");
 }
 
 export async function recordLeadEvent(params: {

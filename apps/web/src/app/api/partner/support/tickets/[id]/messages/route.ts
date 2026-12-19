@@ -12,13 +12,13 @@ export const POST = withApiRoute("partner.support.tickets.messages.create", asyn
   const { id } = await params;
   const body = await req.json().catch(() => null);
   const parsed = supportMessageCreateSchema.safeParse(body);
-  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Invalid payload");
+  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Enter a message or attach a photo, then send again.");
 
   const ticket = await prisma.supportTicket.findFirst({
     where: { id, cpId: session!.user.cpId! },
     select: { id: true, number: true, status: true, assignedAdminId: true },
   });
-  if (!ticket) return apiError("Ticket not found", 404);
+  if (!ticket) return apiError("This support ticket was not found. Refresh the tickets list and open it again.", 404);
   if (ticket.status === "RESOLVED") {
     return apiError("This ticket is resolved. Start a new ticket if you need more help.", 400);
   }

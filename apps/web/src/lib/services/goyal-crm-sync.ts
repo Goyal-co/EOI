@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
 import { getCRMProvider } from "@goyal/integrations";
 import { decryptFormData } from "@/lib/services/form-data-pii";
+import { isIndianMobile } from "@/lib/leads/phone";
 
 type PunchResult = { success: boolean; crmId?: string };
 
@@ -55,7 +56,7 @@ export async function punchPartnerLeadToCrm(params: {
       channelPartnerName: params.channelPartnerName || undefined,
       channelPartnerMobile: params.channelPartnerMobile || undefined,
       projectHistory: params.projectHistory,
-      nationality: "Indian",
+      nationality: isIndianMobile(params.customerMobile) ? "Indian" : "Other",
     });
 
     if (result.crmId) {
@@ -164,7 +165,7 @@ export async function punchSubmittedEoiToCrm(params: {
       occupation: typeof address.occupation === "string" ? address.occupation : undefined,
       organizationName:
         typeof address.companyName === "string" ? address.companyName : undefined,
-      nationality: "Indian",
+      nationality: isIndianMobile(String(personal.mobile || params.customerMobile)) ? "Indian" : "Other",
       sourceOfEnquiry: "Customer EOI Portal",
       referenceNumber: params.referenceNumber || undefined,
     });

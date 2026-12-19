@@ -1,6 +1,6 @@
 import { prisma } from "@goyal/db";
 import { normalizeEmail } from "@goyal/types";
-import { normalizeMobile } from "@/lib/leads/phone";
+import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
 
 export async function updateLeadCustomerContact(params: {
   leadId: string;
@@ -21,11 +21,11 @@ export async function updateLeadCustomerContact(params: {
     },
   });
   if (!lead) {
-    throw new Error("Lead not found");
+    throw new Error("This lead was not found on your partner account. Refresh My Leads and open it again.");
   }
 
   if (lead.journeyStatus === "BOOKED") {
-    throw new Error("Cannot change contact details after booking");
+    throw new Error("Contact details cannot be changed after this customer is booked.");
   }
 
   const nextEmail = params.email !== undefined
@@ -34,6 +34,13 @@ export async function updateLeadCustomerContact(params: {
   const nextMobile = params.mobile !== undefined
     ? normalizeMobile(params.mobile)
     : lead.customerMobile;
+
+  if (params.email !== undefined && !nextEmail) {
+    throw new Error("Enter the customer's email address.");
+  }
+  if (params.mobile !== undefined && !isValidMobile(nextMobile)) {
+    throw new Error("Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.");
+  }
 
   if (nextEmail === lead.customerEmail && nextMobile === lead.customerMobile) {
     return prisma.lead.findFirstOrThrow({ where: { id: lead.id } });
@@ -53,7 +60,7 @@ export async function updateLeadCustomerContact(params: {
     select: { id: true },
   });
   if (duplicate) {
-    throw new Error("Another lead for this project already uses that email or mobile");
+    throw new Error("Another lead on this project already uses that email or mobile. Open that lead, or use a different email or mobile.");
   }
 
   const updated = await prisma.lead.update({

@@ -25,7 +25,7 @@ export const PATCH = withApiRoute("partner.team.update", async (req: Request, { 
   const { id } = await params;
   const cpId = session!.user.cpId!;
   const existing = await getMemberForCp(id, cpId);
-  if (!existing) return apiError("Team member not found", 404);
+  if (!existing) return apiError("This team member was not found on your account. Refresh the team page and try again.", 404);
 
   const body = await req.json().catch(() => null);
   const parsed = cpTeamMemberUpdateSchema.safeParse(body);
@@ -52,7 +52,7 @@ export const PATCH = withApiRoute("partner.team.update", async (req: Request, { 
       },
       select: { id: true },
     });
-    if (!leader) return apiError("Invalid team leader", 400);
+    if (!leader) return apiError("Select a valid team leader from your team, then save again.", 400);
   }
 
   const updated = await prisma.cPTeamMember.update({
@@ -123,7 +123,7 @@ export const DELETE = withApiRoute("partner.team.delete", async (_req: Request, 
   const { id } = await params;
   const cpId = session!.user.cpId!;
   const existing = await getMemberForCp(id, cpId);
-  if (!existing) return apiError("Team member not found", 404);
+  if (!existing) return apiError("This team member was not found on your account. Refresh the team page and try again.", 404);
 
   await prisma.cPTeamMember.update({
     where: { id },

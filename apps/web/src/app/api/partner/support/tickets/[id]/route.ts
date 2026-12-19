@@ -20,7 +20,7 @@ export const GET = withApiRoute("partner.support.tickets.get", async (_req: Requ
       },
     },
   });
-  if (!ticket) return apiError("Ticket not found", 404);
+  if (!ticket) return apiError("This support ticket was not found. Refresh the tickets list and open it again.", 404);
 
   const now = new Date();
   await prisma.supportMessage.updateMany({

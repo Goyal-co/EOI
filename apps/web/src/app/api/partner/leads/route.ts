@@ -14,7 +14,7 @@ import {
   batchResolvePartnerLockStates,
 } from "@/lib/leads/identity-context";
 import { recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
-import { normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
+import { isValidMobile, normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
 import { getLeadLockPolicy } from "@/lib/services/system-settings";
 import { requireCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
 import { resolveTeamMemberForLead } from "@/lib/services/team-members";
@@ -364,7 +364,10 @@ export const POST = withApiRoute("partner.leads.create", async (req: Request) =>
     logServerError("partner.leads.create", "Unhandled POST error", { status: 500 }, error);
     return tag(
       NextResponse.json(
-        { error: "Failed to create lead. Please try again.", detail },
+        {
+          error: "Could not save this lead. Wait a moment and punch again. If it still fails, contact support with the time of this attempt.",
+          ...(process.env.NODE_ENV !== "production" ? { detail } : {}),
+        },
         { status: 500 },
       ),
     );
@@ -381,7 +384,7 @@ async function postPartnerLead(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return apiError("Invalid request body", 400);
+    return apiError("The punch form could not be read. Refresh the page and enter the customer details again.", 400);
   }
   const parsed = leadCreateSchema.safeParse(body);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
@@ -398,8 +401,8 @@ async function postPartnerLead(req: Request) {
       select: { id: true },
     }),
   ]);
-  if (!project) return apiError("Project not found", 404);
-  if (!access) return apiError("You do not have access to this project", 403);
+  if (!project) return apiError("This project was not found. Refresh the projects page and try again.", 404);
+  if (!access) return apiError("You do not have access to this project. Ask admin to assign it to your partner account.", 403);
 
   let intentType = parsed.data.intentType ?? (project.eoiStatus === "CLOSED" ? "LEAD_ONLY" : "EOI");
 
@@ -410,20 +413,20 @@ async function postPartnerLead(req: Request) {
   const submitAsCpEoi = Boolean(parsed.data.submitAsCpEoi);
   if (submitAsCpEoi) {
     if (intentType !== "EOI") {
-      return apiError("CP EOI submit is only available for EOI projects", 400);
+      return apiError("This project is closed for EOI. Punch the lead instead of submitting EOI documents.", 400);
     }
     if (project.eoiFormFiller !== "CP") {
       return apiError("This project uses the customer EOI form. CP document submit is not allowed.", 400);
     }
     if (!parsed.data.eoiDocumentUrl || !parsed.data.chequeDocumentUrl) {
-      return apiError("EOI document and cancelled cheque are required", 400);
+      return apiError("Upload the EOI document and cancelled cheque before submitting.", 400);
     }
     const [eoiDocOk, chequeOk] = await Promise.all([
       DocumentService.objectExists(parsed.data.eoiDocumentUrl),
       DocumentService.objectExists(parsed.data.chequeDocumentUrl),
     ]);
     if (!eoiDocOk || !chequeOk) {
-      return apiError("Uploaded files not found in storage. Please upload again.", 400);
+      return apiError("The uploaded EOI document or cancelled cheque is missing from storage. Upload both files again, then submit.", 400);
     }
   } else if (intentType === "EOI" && project.eoiFormFiller === "CP") {
     return apiError(
@@ -434,8 +437,10 @@ async function postPartnerLead(req: Request) {
 
   const mobile = normalizeMobile(parsed.data.mobile);
   const email = parsed.data.email.trim().toLowerCase();
-  if (mobile.length !== 10) {
-    return apiError("Enter a valid 10-digit mobile number");
+  if (!isValidMobile(mobile)) {
+    return apiError(
+      "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.",
+    );
   }
 
   const inviteToken = generateInviteToken();
@@ -485,7 +490,7 @@ async function postPartnerLead(req: Request) {
     lockEval = lock;
   } catch (error) {
     if (error instanceof Error && error.message === "Invalid team member") {
-      return apiError("Invalid team member", 400);
+      return apiError("That team member is not on your account. Select a team member from the list, or choose Other and enter the FOS name.", 400);
     }
     throw error;
   }
@@ -503,10 +508,10 @@ async function postPartnerLead(req: Request) {
 
   if ((!isLeadOnly && sendConfirmation) || submitAsCpEoi) {
     if (!(parsed.data.configuration || "").trim()) {
-      return apiError("Unit preference is required");
+      return apiError("Select a unit preference before sending confirmation or submitting EOI documents.");
     }
     if (!scope.teamMemberId && !(parsed.data.teamMemberId || parsed.data.fosName || "").trim()) {
-      return apiError("Team member is required");
+      return apiError("Enter the FOS / team member name before sending confirmation or submitting EOI documents.");
     }
   }
 
@@ -664,7 +669,7 @@ async function postPartnerLead(req: Request) {
     }
     console.error("[Partner leads] create failed:", creationError);
     const message =
-      creationError instanceof Error ? creationError.message : "Failed to create lead";
+      creationError instanceof Error ? creationError.message : "Could not save this lead";
     // LeadIdentity.leadId collisions are allocation races — not "customer already on project".
     const prismaMeta =
       creationError && typeof creationError === "object"
@@ -676,7 +681,7 @@ async function postPartnerLead(req: Request) {
       prismaMeta?.code === "P2002" && /leadId/i.test(targetStr || message);
     if (isLeadIdRace) {
       return apiError(
-        "Could not allocate a unique lead id. Please try punching again.",
+        "Could not allocate a unique lead id. Punch again — this is not a duplicate customer.",
         409,
         "LEAD_ID_CONFLICT",
       );
@@ -700,18 +705,18 @@ async function postPartnerLead(req: Request) {
     }
     if (/unique|duplicate|P2002/i.test(message)) {
       return apiError(
-        "Could not create lead due to a temporary id conflict. Please try again.",
+        "Could not create this lead because of a temporary id conflict. Punch again — this is not a duplicate customer.",
         409,
         "LEAD_ID_CONFLICT",
       );
     }
     if (/serializ|deadlock|40001|40P01|P2028|timed out|timeout/i.test(message)) {
-      return apiError("Another submission is in progress for this customer. Please try again.", 409);
+      return apiError("Another submission is already in progress for this customer. Wait a few seconds, then punch again.", 409);
     }
     return NextResponse.json(
       {
-        error: "Failed to create lead. Please try again.",
-        detail: message,
+        error: "Could not save this lead. Wait a moment and punch again. If it still fails, contact support with the time of this attempt.",
+        ...(process.env.NODE_ENV !== "production" ? { detail: message } : {}),
       },
       { status: 500 },
     );
@@ -781,56 +786,54 @@ async function postPartnerLead(req: Request) {
     cpMobile: lead.cp.mobile || undefined,
   };
 
-  // Await CRM punch so partner / EOI leads always land in Goyal Platform Leads
-  // (deferred after() is unreliable on some hosts — walk-ins already awaited).
-  let titanCrmId: string | undefined = lead.titanCrmId || undefined;
-  let crmSynced = Boolean(titanCrmId);
-  let crmError: string | undefined;
+  // Return after DB commit so the partner UI is not blocked by CRM latency.
+  // CRM sync continues in the background and updates titanCrmId when it lands.
+  const titanCrmId: string | undefined = lead.titanCrmId || undefined;
+  const crmSynced = Boolean(titanCrmId);
   if (!titanCrmId) {
-    try {
-      const { punchPartnerLeadToCrm } = await import("@/lib/services/goyal-crm-sync");
-      const { buildIdentityProjectHistory } = await import("@/lib/leads/identity");
-      const identityId = lead.identityId;
-      const fullHistory = identityId
-        ? await buildIdentityProjectHistory(identityId)
-        : [
-            {
-              projectId: leadSnapshot.projectId,
-              projectName: leadSnapshot.projectName,
-              cpId: leadSnapshot.cpId,
-              cpName: leadSnapshot.cpName,
-              punchedAt: new Date().toISOString(),
-              intentType,
-              publicLeadId,
-              journeyStatus: "ACTIVE",
-            },
-          ];
-      const crmResult = await punchPartnerLeadToCrm({
-        leadDbId: leadSnapshot.id,
-        customerName: leadSnapshot.customerName,
-        customerEmail: leadSnapshot.customerEmail,
-        customerMobile: leadSnapshot.customerMobile,
-        projectName: leadSnapshot.projectName,
-        city: leadSnapshot.city,
-        fosName: leadSnapshot.fosName,
-        notes: leadSnapshot.notes,
-        intentType,
-        publicLeadId,
-        channelPartnerId: leadSnapshot.cpId,
-        channelPartnerName: leadSnapshot.cpName,
-        channelPartnerMobile: leadSnapshot.cpMobile,
-        projectId: leadSnapshot.projectId,
-        projectHistory: fullHistory,
-      });
-      titanCrmId = crmResult.crmId;
-      crmSynced = Boolean(crmResult.success && crmResult.crmId);
-      if (!crmSynced) {
-        crmError = "CRM punch returned no lead id";
+    deferWork("partner.lead.crm", async () => {
+      try {
+        const { punchPartnerLeadToCrm } = await import("@/lib/services/goyal-crm-sync");
+        const { buildIdentityProjectHistory } = await import("@/lib/leads/identity");
+        const identityId = lead.identityId;
+        const fullHistory = identityId
+          ? await buildIdentityProjectHistory(identityId)
+          : [
+              {
+                projectId: leadSnapshot.projectId,
+                projectName: leadSnapshot.projectName,
+                cpId: leadSnapshot.cpId,
+                cpName: leadSnapshot.cpName,
+                punchedAt: new Date().toISOString(),
+                intentType,
+                publicLeadId,
+                journeyStatus: "ACTIVE",
+              },
+            ];
+        const crmResult = await punchPartnerLeadToCrm({
+          leadDbId: leadSnapshot.id,
+          customerName: leadSnapshot.customerName,
+          customerEmail: leadSnapshot.customerEmail,
+          customerMobile: leadSnapshot.customerMobile,
+          projectName: leadSnapshot.projectName,
+          city: leadSnapshot.city,
+          fosName: leadSnapshot.fosName,
+          notes: leadSnapshot.notes,
+          intentType,
+          publicLeadId,
+          channelPartnerId: leadSnapshot.cpId,
+          channelPartnerName: leadSnapshot.cpName,
+          channelPartnerMobile: leadSnapshot.cpMobile,
+          projectId: leadSnapshot.projectId,
+          projectHistory: fullHistory,
+        });
+        if (!crmResult.success || !crmResult.crmId) {
+          console.error("[Goyal CRM] partner punch returned no lead id", leadSnapshot.id);
+        }
+      } catch (e) {
+        console.error("[Goyal CRM] partner punch failed:", e);
       }
-    } catch (e) {
-      crmError = e instanceof Error ? e.message : "CRM punch failed";
-      console.error("[Goyal CRM] partner punch failed:", e);
-    }
+    });
   }
 
   deferWork("partner.lead.side-effects", async () => {
@@ -914,7 +917,8 @@ async function postPartnerLead(req: Request) {
     cpEoiSubmitted,
     eoiId: cpEoiId,
     crmSynced,
-    crmError,
+    crmQueued: !crmSynced,
+    crmError: undefined,
     lockExpiresAt: lockExpiresAtIso,
     lockDaysRemaining,
     availableProjects: [],

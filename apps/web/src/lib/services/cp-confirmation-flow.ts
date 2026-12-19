@@ -11,7 +11,7 @@ export async function requireCpConfirmationFlowEnabled() {
   const enabled = await isCpConfirmationFlowEnabled();
   if (!enabled) {
     return apiError(
-      "Customer confirmation is disabled by admin. Contact your administrator.",
+      "Customer confirmation is turned off by admin. Punch the lead without sending confirmation, or ask admin to turn confirmation back on.",
       403,
       "CONFIRMATION_FLOW_DISABLED",
     );

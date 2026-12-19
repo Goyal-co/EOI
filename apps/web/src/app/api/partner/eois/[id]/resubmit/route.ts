@@ -23,17 +23,17 @@ export const POST = withApiRoute("partner.eois.resubmit", async (
     where: { id, cpId: session!.user.cpId!, ...eoiScopeWhere(session!) },
     include: { documents: { select: { type: true } } },
   });
-  if (!eoi) return apiError("EOI not found", 404);
+  if (!eoi) return apiError("This EOI was not found on your partner account. Refresh My EOIs and open it again.", 404);
   if (eoi.filledBy !== "CP") {
-    return apiError("Only CP-filled EOIs can be resubmitted from the partner portal", 400);
+    return apiError("Only Channel Partner EOIs can be resubmitted from the partner portal. Ask the customer to correct their EOI form.", 400);
   }
   if (eoi.status !== "CORRECTION_REQUESTED") {
-    return apiError("EOI is not awaiting correction", 400);
+    return apiError("This EOI is not awaiting correction. Wait until admin requests a correction, then resubmit.", 400);
   }
 
   const types = new Set(eoi.documents.map((d) => d.type));
   if (!types.has("EOI_DOCUMENT") || !types.has("CHEQUE")) {
-    return apiError("EOI document and cancelled cheque are required before resubmit", 400);
+    return apiError("Upload both the EOI document and cancelled cheque before resubmitting.", 400);
   }
 
   const updated = await EOIEngine.transition({

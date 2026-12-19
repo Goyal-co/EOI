@@ -12,7 +12,7 @@ import { leadScopeWhere } from "@/lib/partner-scope";
 import { requireCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
 
 const activateSchema = z.object({
-  leadId: z.string().min(1),
+  leadId: z.string().min(1, "Select a lead before activating."),
 });
 
 /**
@@ -43,7 +43,7 @@ export const POST = withApiRoute("partner.leads.activate", async (req: Request) 
       projectId: true,
     },
   });
-  if (!lead) return apiError("Lead not found", 404);
+  if (!lead) return apiError("This lead was not found on your partner account. Refresh My Leads and open it again.", 404);
 
   const mobile = normalizeMobile(lead.customerMobile);
   const email = lead.customerEmail.trim().toLowerCase();
@@ -60,10 +60,10 @@ export const POST = withApiRoute("partner.leads.activate", async (req: Request) 
       );
     }
     if (lock.lockStatus === "ACTIVE") {
-      return apiError("This lead is already under an active lock.", 409, "IDENTITY_LOCKED");
+      return apiError("This lead is already under an active lock. Open My Leads and map the customer to another project instead of activating.", 409, "IDENTITY_LOCKED");
     }
     return apiError(
-      "This lead cannot be activated right now. Another CP may hold the lock.",
+      "This lead cannot be activated right now. Another channel partner may currently hold the lock. Wait until their lock expires, then try Activate again.",
       409,
       "IDENTITY_LOCKED",
     );

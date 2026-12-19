@@ -20,7 +20,7 @@ export const GET = withApiRoute("partner.team.performance", async (req: Request,
   const { id } = await params;
   const cpId = session!.user.cpId!;
   const member = await prisma.cPTeamMember.findFirst({ where: { id, cpId } });
-  if (!member) return apiError("Team member not found", 404);
+  if (!member) return apiError("This team member was not found on your account. Refresh the team page and try again.", 404);
 
   const url = new URL(req.url);
   const fromDate = url.searchParams.get("fromDate");

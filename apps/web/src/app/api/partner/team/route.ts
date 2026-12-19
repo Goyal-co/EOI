@@ -24,7 +24,7 @@ export const GET = withApiRoute("partner.team.list", async (req: Request) => {
 
   const scope = getPartnerScope(session!);
   if (!scope.isOwner && scope.jobRole !== "TEAM_LEADER") {
-    return apiError("Forbidden", 403);
+    return apiError("Only the channel partner owner or a team leader can view the team list.", 403);
   }
 
   const cpId = session!.user.cpId!;
@@ -143,7 +143,7 @@ export const POST = withApiRoute("partner.team.create", async (req: Request) => 
       },
       select: { id: true },
     });
-    if (!leader) return apiError("Invalid team leader", 400);
+    if (!leader) return apiError("Select a valid team leader from your team, then save again.", 400);
     teamLeaderId = leader.id;
   }
 

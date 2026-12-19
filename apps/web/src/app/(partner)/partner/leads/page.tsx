@@ -11,6 +11,14 @@ import { usePartnerLeads, usePartnerProjects } from "@/lib/hooks";
 import { partnerVisibleJourneyStatus } from "@/lib/partner-visible-status";
 import { SubmitEOIModal } from "@/components/submit-eoi-modal";
 import { PunchLeadModal } from "@/components/punch-lead-modal";
+import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
+import {
+  emailFieldError,
+  parsePartnerApiResponse,
+  partnerApiFailureMessage,
+  partnerCatchMessage,
+  partnerConfirmationEmailFailure,
+} from "@/lib/leads/submit-error";
 
 interface AvailableProject {
   id: string;
@@ -147,9 +155,14 @@ function PartnerLeadsContent() {
         setConfirmationFlowEnabled(data.permissions?.cpConfirmationFlowEnabled !== false);
       })
       .catch(() => {
-        setConfirmationFlowEnabled(false);
+        setConfirmationFlowEnabled(true);
+        addToast({
+          type: "warning",
+          title: "Could not load confirmation settings",
+          message: "Send Confirmation stays available. Refresh the page if the button is missing.",
+        });
       });
-  }, []);
+  }, [addToast]);
 
   // Live countdown only when this CP holds an active lock
   useEffect(() => {
@@ -216,14 +229,15 @@ function PartnerLeadsContent() {
       const res = await fetch("/api/partner/leads/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ leadId: lead.id }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await parsePartnerApiResponse(res);
       if (!res.ok) {
         addToast({
           type: "error",
           title: "Cannot activate",
-          message: typeof data.error === "string" ? data.error : "Try again later",
+          message: partnerApiFailureMessage(res, data, "activate this lead"),
         });
         return;
       }
@@ -249,8 +263,8 @@ function PartnerLeadsContent() {
           : "This customer is already mapped to all your projects.",
       });
       await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
-    } catch {
-      addToast({ type: "error", title: "Activate failed", message: "Try again" });
+    } catch (err) {
+      addToast({ type: "error", title: "Activate failed", message: partnerCatchMessage(err, "activate this lead") });
     } finally {
       setActivating(false);
     }
@@ -268,7 +282,7 @@ function PartnerLeadsContent() {
     return f;
   }, [projectFilter, statusFilter, intentFilter, debouncedSearch, fromDate, toDate, teamFilter]);
 
-  const { data, isLoading } = usePartnerLeads(filters);
+  const { data, isLoading, error: leadsError, isError: leadsFailed } = usePartnerLeads(filters);
   const { data: projects } = usePartnerProjects({ slim: true });
   const leads = (data?.items || []) as unknown as Lead[];
   const projectList = (projects as Project[] | undefined) || [];
@@ -292,13 +306,25 @@ function PartnerLeadsContent() {
         setEditingContact(false);
         return;
       }
+      if (payload.email) {
+        const emailError = emailFieldError(payload.email);
+        if (emailError) throw new Error(emailError);
+      }
+      if (payload.mobile) {
+        const mobile = normalizeMobile(payload.mobile);
+        if (!isValidMobile(mobile)) {
+          throw new Error("Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.");
+        }
+        payload.mobile = mobile;
+      }
       const res = await fetch(`/api/partner/leads/${selectedLead.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update contact");
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "update contact details"));
       const updated = {
         ...selectedLead,
         customerEmail: data.customerEmail ?? editEmail.trim(),
@@ -312,7 +338,7 @@ function PartnerLeadsContent() {
       addToast({
         type: "error",
         title: "Update failed",
-        message: e instanceof Error ? e.message : "Could not update contact details",
+        message: partnerCatchMessage(e, "update contact details"),
       });
     } finally {
       setSavingContact(false);
@@ -329,14 +355,26 @@ function PartnerLeadsContent() {
   const handleSendConfirmation = async (leadId: string) => {
     setSendingConfirmation(true);
     try {
-      const res = await fetch(`/api/partner/leads/${leadId}/send-confirmation`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to send confirmation");
+      const res = await fetch(`/api/partner/leads/${leadId}/send-confirmation`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await parsePartnerApiResponse(res);
+      if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "send confirmation"));
+      if (data.success === false) {
+        addToast({
+          type: "warning",
+          title: "Confirmation email not sent",
+          message: partnerConfirmationEmailFailure(data.emailError, data.emailMocked),
+        });
+        await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
+        return;
+      }
       addToast({ type: "success", title: "Confirmation sent", message: "Customer will receive an email to accept the association." });
       await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
       setSelectedLead(null);
     } catch (e) {
-      addToast({ type: "error", title: "Failed", message: (e as Error).message });
+      addToast({ type: "error", title: "Could not send confirmation", message: partnerCatchMessage(e, "send confirmation") });
     } finally {
       setSendingConfirmation(false);
     }
@@ -456,6 +494,13 @@ function PartnerLeadsContent() {
         <div className="rounded-xl border border-border bg-card p-3 sm:p-4">{filterBar}</div>
         {isLoading ? (
           <LoadingSkeleton rows={5} />
+        ) : leadsFailed ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center">
+            <p className="font-medium text-rose-900">Could not load leads</p>
+            <p className="mt-1 text-sm text-rose-800">
+              {leadsError instanceof Error ? leadsError.message : "Refresh the page and try again. If it keeps failing, sign in again."}
+            </p>
+          </div>
         ) : leads.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-8 text-center">
             <p className="font-medium text-foreground">No leads yet</p>
@@ -515,6 +560,14 @@ function PartnerLeadsContent() {
 
       {/* Desktop / large tablet table */}
       <div className="hidden lg:block">
+      {leadsFailed ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-8 text-center">
+          <p className="font-medium text-rose-900">Could not load leads</p>
+          <p className="mt-1 text-sm text-rose-800">
+            {leadsError instanceof Error ? leadsError.message : "Refresh the page and try again. If it keeps failing, sign in again."}
+          </p>
+        </div>
+      ) : (
       <DataTable<Lead>
         columns={[
           { key: "leadId", header: "Lead ID", render: (row) => (
@@ -578,6 +631,7 @@ function PartnerLeadsContent() {
         onRowClick={openLead}
         filters={filterBar}
       />
+      )}
       </div>
 
       <Drawer
@@ -662,6 +716,9 @@ function PartnerLeadsContent() {
                     value={editMobile}
                     onChange={(e) => setEditMobile(e.target.value)}
                   />
+                  <p className="text-xs text-muted-foreground">
+                    India: 10 digits. Other countries: include + and country code, for example +14155552671.
+                  </p>
                   <div className="flex gap-2">
                     <Button variant="gold" size="sm" loading={savingContact} onClick={handleSaveContact}>
                       Save

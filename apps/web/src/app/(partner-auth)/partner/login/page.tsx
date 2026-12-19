@@ -59,7 +59,11 @@ export default function PartnerLoginPage() {
             return;
           }
         }
-        addToast({ type: "error", title: "Login failed", message: "Invalid email or password" });
+        addToast({
+          type: "error",
+          title: "Login failed",
+          message: "Email or password is incorrect. Check both, or use Forgot Password to reset it.",
+        });
         return;
       }
 
@@ -67,7 +71,7 @@ export default function PartnerLoginPage() {
         addToast({
           type: "error",
           title: "Login failed",
-          message: "Could not establish a session. Please try again.",
+          message: "Could not start a partner session. Refresh the page and sign in again.",
         });
         return;
       }
@@ -78,7 +82,7 @@ export default function PartnerLoginPage() {
       addToast({
         type: "error",
         title: "Login failed",
-        message: "Something went wrong. Check your connection and try again.",
+        message: "Could not reach the server. Check your internet connection and try again.",
       });
     } finally {
       setLoading(false);

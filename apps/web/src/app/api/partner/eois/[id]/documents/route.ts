@@ -24,23 +24,23 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
   const { id } = await params;
   const body = await req.json().catch(() => null);
   const parsed = partnerEoiDocumentSchema.safeParse(body);
-  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Invalid payload");
+  if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "The document details could not be read. Upload the file again.");
 
   const eoi = await prisma.eOI.findFirst({
     where: { id, cpId: session!.user.cpId!, ...eoiScopeWhere(session!) },
     select: { id: true, filledBy: true, status: true },
   });
-  if (!eoi) return apiError("EOI not found", 404);
+  if (!eoi) return apiError("This EOI was not found on your partner account. Refresh My EOIs and open it again.", 404);
   if (eoi.filledBy !== "CP") {
-    return apiError("Documents can only be uploaded for CP-filled EOIs", 400);
+    return apiError("Documents can only be uploaded when this project uses Channel Partner EOI submission. Ask the customer to complete their EOI form instead.", 400);
   }
   if (!EDITABLE.includes(eoi.status as (typeof EDITABLE)[number])) {
-    return apiError("This EOI cannot be edited in its current status", 400);
+    return apiError("This EOI can only be updated while it is pending submission or awaiting correction.", 400);
   }
 
   const stored = await DocumentService.objectExists(parsed.data.fileUrl);
   if (!stored) {
-    return apiError("Uploaded file not found in storage. Please upload again.", 400);
+    return apiError("The uploaded file is missing from storage. Upload the document again.", 400);
   }
 
   const mime =

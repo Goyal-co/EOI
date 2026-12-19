@@ -70,7 +70,11 @@ export default function PartnerSettingsPage() {
     fetch("/api/partner/settings")
       .then((r) => r.json())
       .then((data) => setSettings({ ...DEFAULTS, ...data }))
-      .catch(() => addToast({ type: "error", title: "Failed to load settings" }))
+      .catch(() => addToast({
+        type: "error",
+        title: "Could not load settings",
+        message: "Refresh the page and try again. If it keeps failing, sign in again.",
+      }))
       .finally(() => setLoading(false));
   }, [addToast]);
 
@@ -88,13 +92,17 @@ export default function PartnerSettingsPage() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to save settings");
+        throw new Error(err.error || "Could not save settings. Refresh the page and try again.");
       }
       const data = await res.json();
       setSettings({ ...DEFAULTS, ...data });
       addToast({ type: "success", title: "Settings saved", message: "Your preferences have been updated" });
     } catch (e) {
-      addToast({ type: "error", title: "Save failed", message: (e as Error).message });
+      addToast({
+        type: "error",
+        title: "Could not save settings",
+        message: e instanceof Error && e.message.trim() ? e.message : "Refresh the page and try again.",
+      });
     } finally {
       setSaving(false);
     }

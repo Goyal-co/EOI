@@ -4,22 +4,22 @@ import { normalizeEmail } from "./email";
 export const loginSchema = z.object({
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Invalid email address"),
+    z.string().email("Enter a valid email address, for example name@email.com."),
   ),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  password: z.string().min(6, "Password must be at least 6 characters. Use Forgot Password if you do not remember it."),
 });
 
 export const cpRegisterStep1Schema = z.object({
-  fullName: z.string().min(2, "Full name is required"),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Invalid Indian mobile number"),
+  fullName: z.string().min(2, "Enter your full name (at least 2 characters)."),
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number starting with 6, 7, 8, or 9."),
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Invalid email address"),
+    z.string().email("Enter a valid email address, for example name@email.com."),
   ),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z.string().min(8, "Password must be at least 8 characters."),
   confirmPassword: z.string(),
 }).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords do not match",
+  message: "The two passwords do not match. Enter the same password in both fields.",
   path: ["confirmPassword"],
 });
 
@@ -38,13 +38,13 @@ export function isFullReraNumber(value: string): boolean {
 const fullReraNumberSchema = z
   .string()
   .trim()
-  .min(1, "RERA number is required")
-  .refine(isFullReraNumber, "Enter the full RERA registration number");
+  .min(1, "Enter the RERA registration number.")
+  .refine(isFullReraNumber, "Enter the full RERA registration number, including both letters and digits.");
 
 export const cpRegisterStep2Schema = z.object({
-  companyName: z.string().min(2, "Company / Individual name is required"),
+  companyName: z.string().min(2, "Enter the company or individual name."),
   reraNumber: fullReraNumberSchema,
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Invalid PAN format"),
+  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Enter a valid PAN, for example ABCDE1234F."),
   gstNumber: z.string().optional(),
 });
 
@@ -84,13 +84,23 @@ export const projectSchema = z.object({
 });
 
 export const leadCreateSchema = z.object({
-  customerName: z.string().min(2, "Customer name is required"),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Invalid mobile number"),
+  customerName: z.string().min(2, "Enter the customer's full name (at least 2 characters)."),
+  mobile: z
+    .string()
+    .trim()
+    .min(1, "Enter the customer mobile number.")
+    .max(20, "Enter a valid mobile number. India: 10 digits. Other countries: include + and country code, for example +14155552671.")
+    .refine((value) => {
+      const digits = value.replace(/\D/g, "");
+      if (/^[6-9]\d{9}$/.test(value)) return true;
+      if (/^\+[1-9]\d{7,14}$/.test(value)) return true;
+      return digits.length >= 8 && digits.length <= 15;
+    }, "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671."),
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Invalid email"),
+    z.string().email("Enter a valid customer email address, for example name@email.com."),
   ),
-  projectId: z.string().min(1, "Project is required"),
+  projectId: z.string().min(1, "Select a project before punching this lead."),
   configuration: z.string().optional(),
   fosName: z.string().optional(),
   teamMemberId: z.string().optional(),
@@ -216,11 +226,11 @@ export const partnerSettingsSchema = z.object({
 });
 
 export const partnerProfileSchema = z.object({
-  name: z.string().min(2).optional(),
-  mobile: z.string().regex(/^[6-9]\d{9}$/).optional(),
+  name: z.string().min(2, "Enter your full name (at least 2 characters).").optional(),
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number starting with 6, 7, 8, or 9.").optional(),
   companyName: z.string().optional(),
   reraNumber: fullReraNumberSchema.optional(),
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/).optional(),
+  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Enter a valid PAN, for example ABCDE1234F.").optional(),
   gstNumber: z.string().optional(),
   officeAddress: z.string().optional(),
   city: z.string().optional(),
@@ -238,13 +248,13 @@ export const PARTNER_PROMO_VIDEO_MAX_BYTES = 25 * 1024 * 1024;
 /** Same-origin /api/files/… paths or absolute blob/S3 URLs after upload. */
 export const storedFileUrlSchema = z
   .string()
-  .min(1, "fileUrl is required")
+  .min(1, "The uploaded file link is missing. Upload the document again.")
   .refine(
     (value) =>
       value.startsWith("/api/files/")
       || value.startsWith("https://")
       || value.startsWith("http://"),
-    { message: "Invalid file URL" },
+    { message: "The uploaded file link is not valid. Upload the document again." },
   );
 
 export const projectAssetSchema = z
@@ -276,38 +286,51 @@ export const projectAssetSchema = z
   });
 
 export const leadPatchSchema = z.object({
-  siteVisitStatus: z.enum(["NOT_SCHEDULED", "SCHEDULED", "COMPLETED", "CANCELLED"]).optional(),
+  siteVisitStatus: z.enum(["NOT_SCHEDULED", "SCHEDULED", "COMPLETED", "CANCELLED"], {
+    errorMap: () => ({ message: "Choose a valid site visit status, then save again." }),
+  }).optional(),
   siteVisitDate: z
     .union([
-      z.string().datetime(),
-      z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      z.string().datetime({ message: "Choose a valid site visit date, then save again." }),
+      z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a valid site visit date, then save again."),
       z.literal(""),
       z.null(),
-    ])
+    ], { errorMap: () => ({ message: "Choose a valid site visit date, then save again." }) })
     .optional(),
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Invalid email").optional(),
+    z.string().email("Enter a valid customer email address, for example name@email.com.").optional(),
   ),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Invalid mobile number").optional(),
+  mobile: z
+    .string()
+    .trim()
+    .min(1, "Enter the customer mobile number.")
+    .max(20, "Enter a valid mobile number. India: 10 digits. Other countries: include + and country code, for example +14155552671.")
+    .refine((value) => {
+      const digits = value.replace(/\D/g, "");
+      if (/^[6-9]\d{9}$/.test(value)) return true;
+      if (/^\+[1-9]\d{7,14}$/.test(value)) return true;
+      return digits.length >= 8 && digits.length <= 15;
+    }, "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.")
+    .optional(),
 }).refine(
   (data) =>
     data.siteVisitStatus !== undefined
     || data.siteVisitDate !== undefined
     || data.email !== undefined
     || data.mobile !== undefined,
-  { message: "No changes provided" },
+  { message: "Change the email, mobile, or site visit, then save again." },
 );
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email("Enter a valid email address, for example name@email.com."),
 });
 
 export const resetPasswordSchema = z.object({
-  token: z.string().min(1),
-  password: z.string().min(8),
-  confirmPassword: z.string().min(8),
-}).refine((d) => d.password === d.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
+  token: z.string().min(1, "This reset link is missing or incomplete. Request a new reset email and open the latest link."),
+  password: z.string().min(8, "Password must be at least 8 characters."),
+  confirmPassword: z.string().min(8, "Confirm the new password."),
+}).refine((d) => d.password === d.confirmPassword, { message: "The two passwords do not match. Enter the same password in both fields.", path: ["confirmPassword"] });
 
 export const adminUserCreateSchema = z.object({
   name: z.string().min(2),
@@ -352,19 +375,23 @@ export const documentUploadSchema = z.object({
 });
 
 export const partnerEoiDocumentSchema = z.object({
-  type: z.enum(["EOI_DOCUMENT", "CHEQUE"]),
-  fileName: z.string().min(1),
+  type: z.enum(["EOI_DOCUMENT", "CHEQUE"], {
+    errorMap: () => ({ message: "Choose the EOI document or the cancelled cheque." }),
+  }),
+  fileName: z.string().min(1, "The uploaded file name is missing. Upload the document again."),
   fileUrl: storedFileUrlSchema,
   fileSize: z.number().optional(),
   mimeType: z.string().optional(),
 });
 
 export const cpTeamMemberCreateSchema = z.object({
-  name: z.string().min(2, "Name is required"),
-  email: z.string().email().optional().or(z.literal("")),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Invalid mobile number").optional().or(z.literal("")),
+  name: z.string().min(2, "Enter the team member's full name (at least 2 characters)."),
+  email: z.string().email("Enter a valid email address, for example name@email.com.").optional().or(z.literal("")),
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number starting with 6, 7, 8, or 9.").optional().or(z.literal("")),
   role: z.string().optional(),
-  jobRole: z.enum(["SALES_EXECUTIVE", "TEAM_LEADER"]).default("SALES_EXECUTIVE"),
+  jobRole: z.enum(["SALES_EXECUTIVE", "TEAM_LEADER"], {
+    errorMap: () => ({ message: "Choose Sales Executive or Team Leader, then save again." }),
+  }).default("SALES_EXECUTIVE"),
   teamLeaderId: z.string().optional().nullable(),
   memberIds: z.array(z.string()).optional(),
 });
@@ -537,12 +564,14 @@ export const supportTicketCategorySchema = z.enum([
   "PROJECT_INFO",
   "COMMISSION",
   "OTHER",
-]);
+], {
+  errorMap: () => ({ message: "Choose a ticket category, then submit again." }),
+});
 
 const supportMessageBodySchema = z
   .string()
   .trim()
-  .min(1, "Message is required")
+  .min(1, "Enter a message, then send again.")
   .max(4000)
   .transform((v) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""));
 
@@ -550,7 +579,7 @@ const supportAttachmentUrlSchema = z.preprocess(
   (v) => (typeof v === "string" && !v.trim() ? null : v),
   storedFileUrlSchema
     .refine((u) => u.startsWith("/api/files/") || u.startsWith("https://"), {
-      message: "Invalid attachment URL",
+      message: "The attached file link is not valid. Upload the photo again, then send the ticket.",
     })
     .optional()
     .nullable(),
@@ -576,7 +605,7 @@ export const supportTicketCreateSchema = z
     if (!data.message && !data.attachmentUrl) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Message or photo is required",
+        message: "Enter a message or attach a photo, then submit the ticket.",
         path: ["message"],
       });
     }
@@ -599,7 +628,7 @@ export const supportMessageCreateSchema = z
     if (!data.body && !data.attachmentUrl) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Message or photo is required",
+        message: "Enter a message or attach a photo, then send again.",
         path: ["body"],
       });
     }

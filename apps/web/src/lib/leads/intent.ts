@@ -13,11 +13,11 @@ export function resolveLeadIntent(
     }
     intentType = "LEAD_ONLY";
   } else if (intentType === "LEAD_ONLY") {
-    return { error: "Lead-only punching is only available for EOI closed projects", status: 400 };
+    return { error: "This project is still open for EOI. Submit EOI instead of punching a lead-only record.", status: 400 };
   }
 
   if (intentType === "EOI" && projectEoiStatus !== "OPEN") {
-    return { error: "EOI is closed for this project", status: 400 };
+    return { error: "EOI is closed for this project. Punch the lead instead of submitting EOI.", status: 400 };
   }
 
   return { intentType };

@@ -124,15 +124,25 @@ export class DocumentService {
 
   static validateFile(type: DocumentType, mimeType: string, size: number): string | null {
     if (type === "SUPPORT_MEDIA") {
-      if (!isSupportMediaMime(mimeType)) return "Upload an image, video, or audio file";
+      if (!isSupportMediaMime(mimeType)) return "Upload an image, video, or audio file, then send the ticket again.";
     } else {
       const allowed = ALLOWED_TYPES[type];
-      if (!allowed?.includes(mimeType)) return `Invalid file type for ${type}`;
+      if (!allowed?.includes(mimeType)) {
+        if (type === "EOI_DOCUMENT" || type === "CHEQUE" || type === "PAN" || type === "AADHAAR") {
+          return "Use a PDF, JPEG, or PNG file, then upload again.";
+        }
+        if (type === "RERA_CERT" || type === "GST_CERT" || type === "BROCHURE" || type === "COST_SHEET") {
+          return "Use a PDF file, then upload again.";
+        }
+        return "This file type is not allowed. Choose a supported file and upload again.";
+      }
     }
     const maxSize = getMaxFileSizeForType(type);
     if (size <= 0 || size > maxSize) {
       const limitMb = Math.round(maxSize / (1024 * 1024));
-      return `File exceeds ${limitMb}MB limit`;
+      return size <= 0
+        ? "The selected file is empty. Choose a different file and upload again."
+        : `This file is larger than ${limitMb}MB. Choose a smaller file and upload again.`;
     }
     return null;
   }

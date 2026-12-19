@@ -73,7 +73,10 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
         ...(leadId ? { OR: [{ id: leadId }, { leadId }] } : {}),
         ...(mobile
           ? {
-              OR: [{ customerMobile: mobile }, { customerMobile: { endsWith: mobile } }],
+              OR: [
+                { customerMobile: mobile },
+                ...(/^[6-9]\d{9}$/.test(mobile) ? [{ customerMobile: { endsWith: mobile } }] : []),
+              ],
             }
           : {}),
         ...(email ? { customerEmail: { equals: email, mode: "insensitive" } } : {}),

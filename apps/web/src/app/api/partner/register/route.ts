@@ -86,7 +86,7 @@ async function saveRegistrationDoc(
 export const POST = withApiRoute("partner.register", async (req: Request) => {
   const ip = getClientIp(req);
   const limited = rateLimit(`register:${ip}`, 5, 60 * 60 * 1000);
-  if (!limited.ok) return apiError("Too many registration attempts. Try again later.", 429);
+  if (!limited.ok) return apiError("Too many registration attempts. Wait an hour, then try again.", 429);
 
   let step: number;
   let data: unknown;
@@ -94,7 +94,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
   try {
     ({ step, data, files } = await parseRegisterBody(req));
   } catch (cause) {
-    return apiError("Invalid registration payload", 400, undefined, { cause });
+    return apiError("The registration form could not be read. Refresh the page and enter your details again.", 400, undefined, { cause });
   }
 
   if (step === 1) {
@@ -103,7 +103,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
 
     const emailCheck = await checkCpRegistrationEmail(parsed.data.email);
     if (!emailCheck.allowed) {
-      return apiError(emailCheck.message || "Email already registered", 409, emailCheck.code);
+      return apiError(emailCheck.message || "This email is already registered. Sign in, or use Forgot Password if you already have an account.", 409, emailCheck.code);
     }
 
     return apiResponse({
@@ -135,7 +135,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
       select: { id: true },
     });
     if (existingRera) {
-      return apiError("This RERA number is already registered", 409, "RERA_DUPLICATE");
+      return apiError("This RERA number is already registered. Sign in with the existing partner account, or contact support if this RERA belongs to you.", 409, "RERA_DUPLICATE");
     }
     return apiResponse({ valid: true });
   }
@@ -147,13 +147,13 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
     if (!step1.success) return apiError(step1.error.errors[0].message);
     if (!step2.success) return apiError(step2.error.errors[0].message);
 
-    if (!files.reraCert) return apiError("RERA certificate PDF is required");
-    if (!files.panDoc) return apiError("PAN document PDF is required");
-    if (!files.cheque) return apiError("Cancelled cheque image is required");
+    if (!files.reraCert) return apiError("Upload the RERA certificate as a PDF, then submit registration again.");
+    if (!files.panDoc) return apiError("Upload the PAN document as a PDF, then submit registration again.");
+    if (!files.cheque) return apiError("Upload a cancelled cheque image (PDF, JPEG, or PNG), then submit registration again.");
 
     const emailCheck = await checkCpRegistrationEmail(step1.data.email);
     if (!emailCheck.allowed) {
-      return apiError(emailCheck.message || "Email already registered", 409, emailCheck.code);
+      return apiError(emailCheck.message || "This email is already registered. Sign in, or use Forgot Password if you already have an account.", 409, emailCheck.code);
     }
 
     const reraNormalized = normalizeReraNumber(step2.data.reraNumber);
@@ -167,7 +167,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
       select: { id: true },
     });
     if (existingRera) {
-      return apiError("This RERA number is already registered", 409, "RERA_DUPLICATE");
+      return apiError("This RERA number is already registered. Sign in with the existing partner account, or contact support if this RERA belongs to you.", 409, "RERA_DUPLICATE");
     }
 
     const passwordHash = await bcrypt.hash(step1.data.password, 12);
@@ -277,7 +277,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
           await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
         }
         return apiError(
-          uploadErr instanceof Error ? uploadErr.message : "Failed to upload registration documents",
+          uploadErr instanceof Error ? uploadErr.message : "Could not upload the registration documents. Use a PDF for RERA and PAN, and a JPEG, PNG, or PDF for the cancelled cheque, then submit again.",
           400,
           undefined,
           { cause: uploadErr },
@@ -305,14 +305,14 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
       return apiResponse({ success: true, userId }, 201);
     } catch (error) {
       if (isUniqueConstraintError(error, "email")) {
-        return apiError("Email already registered", 409, "DUPLICATE_EMAIL", { cause: error });
+        return apiError("This email is already registered. Sign in, or use Forgot Password if you already have an account.", 409, "DUPLICATE_EMAIL", { cause: error });
       }
       if (isUniqueConstraintError(error, "reraNormalized") || isUniqueConstraintError(error, "reraNumber")) {
-        return apiError("This RERA number is already registered", 409, "RERA_DUPLICATE", { cause: error });
+        return apiError("This RERA number is already registered. Sign in with the existing partner account, or contact support if this RERA belongs to you.", 409, "RERA_DUPLICATE", { cause: error });
       }
       throw error;
     }
   }
 
-  return apiError("Invalid step");
+  return apiError("This registration step is not valid. Refresh the page and start from the first step.");
 });
