@@ -79,7 +79,10 @@ export default function PartnerTeamPage() {
       const res = await fetch("/api/partner/team", { credentials: "include" });
       const data = await parsePartnerApiResponse(res);
       if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "load the team list"));
-      setPayload(data);
+      if (!Array.isArray(data.members) || !Array.isArray(data.teams)) {
+        throw new Error("Could not load the team list. Refresh the page and try again.");
+      }
+      setPayload(data as unknown as TeamPayload);
     } catch (e) {
       addToast({
         type: "error",

@@ -97,9 +97,11 @@ export function customerNameFieldError(name: string): string | undefined {
   return undefined;
 }
 
-export function emailFieldError(email: string): string | undefined {
+export function emailFieldError(email: string, options?: { required?: boolean }): string | undefined {
   const trimmed = email.trim();
-  if (!trimmed) return "Enter the customer's email address.";
+  if (!trimmed) {
+    return options?.required ? "Enter the customer's email address." : undefined;
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
     return "Enter a valid email address, for example name@email.com.";
   }

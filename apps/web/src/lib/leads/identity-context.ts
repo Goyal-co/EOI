@@ -4,7 +4,7 @@ import {
   phoneLockWindowMs,
   priorCpCooldownMs,
 } from "@/lib/leads/phone";
-import { findLeadIdentityByContact } from "@/lib/leads/identity";
+import { customerEmailOrClauses, findLeadIdentityByContact, optionalCustomerEmail } from "@/lib/leads/identity";
 import { getLeadLockPolicy, type LeadLockPolicy } from "@/lib/services/system-settings";
 
 export type AvailablePunchProject = {
@@ -66,7 +66,7 @@ export async function evaluateIdentityLock(params: {
     return { ok: true, lockStart: null, lockExpiresAt: null, owningCpIds: [] };
   }
 
-  const emailLower = params.email.trim().toLowerCase();
+  const emailLower = optionalCustomerEmail(params.email);
   const lookbackStart = new Date(
     now.getTime() - phoneLockWindowMs(policy.lockDays) - priorCpCooldownMs(policy.cooldownDays),
   );
@@ -77,7 +77,7 @@ export async function evaluateIdentityLock(params: {
       createdAt: { gte: lookbackStart },
       OR: [
         { customerMobile: params.mobile },
-        { customerEmail: { equals: emailLower, mode: "insensitive" } },
+        ...customerEmailOrClauses(emailLower),
       ],
     },
     select: {
@@ -240,7 +240,7 @@ function matchesIdentity(
 ): boolean {
   return (
     row.customerMobile === mobile
-    || row.customerEmail.trim().toLowerCase() === emailLower
+    || (Boolean(emailLower) && row.customerEmail.trim().toLowerCase() === emailLower)
   );
 }
 
@@ -369,7 +369,7 @@ export async function resolvePartnerLockState(params: {
 }): Promise<PartnerLockState> {
   const now = params.now ?? new Date();
   const mobile = params.mobile;
-  const emailLower = params.email.trim().toLowerCase();
+  const emailLower = optionalCustomerEmail(params.email);
   const policy = await getLeadLockPolicy();
   const [lockEval, historical] = await Promise.all([
     evaluateIdentityLock({
@@ -385,7 +385,7 @@ export async function resolvePartnerLockState(params: {
         journeyStatus: { not: "REJECTED" },
         OR: [
           { customerMobile: mobile },
-          { customerEmail: { equals: emailLower, mode: "insensitive" } },
+          ...customerEmailOrClauses(emailLower),
         ],
       },
       select: { createdAt: true },
@@ -514,7 +514,7 @@ export async function getIdentityPunchContext(
   email: string,
 ): Promise<IdentityPunchContext> {
   const now = new Date();
-  const emailLower = email.trim().toLowerCase();
+  const emailLower = optionalCustomerEmail(email);
   const policy = await getLeadLockPolicy();
 
   const [projectAccess, cpIdentityLeads, identity, lockEval] = await Promise.all([
@@ -538,7 +538,7 @@ export async function getIdentityPunchContext(
         journeyStatus: { not: "REJECTED" },
         OR: [
           { customerMobile: mobile },
-          { customerEmail: { equals: emailLower, mode: "insensitive" } },
+          ...customerEmailOrClauses(emailLower),
         ],
       },
       select: {

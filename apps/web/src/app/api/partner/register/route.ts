@@ -147,9 +147,9 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
     if (!step1.success) return apiError(step1.error.errors[0].message);
     if (!step2.success) return apiError(step2.error.errors[0].message);
 
-    if (!files.reraCert) return apiError("Upload the RERA certificate as a PDF, then submit registration again.");
-    if (!files.panDoc) return apiError("Upload the PAN document as a PDF, then submit registration again.");
-    if (!files.cheque) return apiError("Upload a cancelled cheque image (PDF, JPEG, or PNG), then submit registration again.");
+    if (!files.reraCert) return apiError("Upload the RERA certificate, then submit registration again.");
+    if (!files.panDoc) return apiError("Upload the PAN document, then submit registration again.");
+    if (!files.cheque) return apiError("Upload a cancelled cheque, then submit registration again.");
 
     const emailCheck = await checkCpRegistrationEmail(step1.data.email);
     if (!emailCheck.allowed) {
@@ -277,7 +277,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
           await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
         }
         return apiError(
-          uploadErr instanceof Error ? uploadErr.message : "Could not upload the registration documents. Use a PDF for RERA and PAN, and a JPEG, PNG, or PDF for the cancelled cheque, then submit again.",
+          uploadErr instanceof Error ? uploadErr.message : "Could not upload the registration documents. Choose the files again, then submit registration.",
           400,
           undefined,
           { cause: uploadErr },

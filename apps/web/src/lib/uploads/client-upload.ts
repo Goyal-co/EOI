@@ -90,7 +90,13 @@ export function inferMimeType(file: File): string {
 export async function uploadViaPresign(file: File, type: DocumentType): Promise<UploadedFileResult> {
   const mimeType = inferMimeType(file);
 
-  if (mimeType === "application/octet-stream") {
+  if (
+    mimeType === "application/octet-stream"
+    && type !== "RERA_CERT"
+    && type !== "PAN"
+    && type !== "GST_CERT"
+    && type !== "CHEQUE"
+  ) {
     throw new Error("This file type could not be recognized. Use a PDF, JPEG, or PNG, then upload again.");
   }
 

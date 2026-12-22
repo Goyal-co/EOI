@@ -24,6 +24,9 @@ export const POST = withApiRoute("partner.leads.send-confirmation", async (_req:
   });
 
   if (!lead) return apiError("This lead was not found on your partner account. Refresh My Leads and open it again.", 404);
+  if (!lead.customerEmail.trim()) {
+    return apiError("This lead has no customer email. Add an email on the lead, then send confirmation.", 400);
+  }
   if (!lead.inviteToken) return apiError("This lead has no confirmation link. Punch the customer again, then send confirmation.", 400);
   if (lead.confirmationStatus === "ACCEPTED") {
     return apiError("This customer already accepted confirmation. You do not need to send it again.", 409);

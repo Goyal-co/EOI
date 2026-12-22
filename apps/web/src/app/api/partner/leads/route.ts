@@ -13,7 +13,7 @@ import {
   getIdentityPunchContext,
   batchResolvePartnerLockStates,
 } from "@/lib/leads/identity-context";
-import { recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
+import { customerEmailOrClauses, optionalCustomerEmail, recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
 import { getLeadLockPolicy } from "@/lib/services/system-settings";
 import { requireCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
@@ -436,7 +436,7 @@ async function postPartnerLead(req: Request) {
   }
 
   const mobile = normalizeMobile(parsed.data.mobile);
-  const email = parsed.data.email.trim().toLowerCase();
+  const email = optionalCustomerEmail(parsed.data.email);
   if (!isValidMobile(mobile)) {
     return apiError(
       "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.",
@@ -465,7 +465,7 @@ async function postPartnerLead(req: Request) {
           journeyStatus: { not: "REJECTED" },
           OR: [
             { customerMobile: mobile },
-            { customerEmail: { equals: email, mode: "insensitive" } },
+            ...customerEmailOrClauses(email),
           ],
         },
         select: { id: true },
@@ -476,7 +476,7 @@ async function postPartnerLead(req: Request) {
           projectId: parsed.data.projectId,
           OR: [
             { customerMobile: mobile },
-            { customerEmail: { equals: email, mode: "insensitive" } },
+            ...customerEmailOrClauses(email),
           ],
           journeyStatus: { not: "REJECTED" },
         },
@@ -504,6 +504,9 @@ async function postPartnerLead(req: Request) {
   if (sendConfirmation) {
     const flowError = await requireCpConfirmationFlowEnabled();
     if (flowError) return flowError;
+    if (!email) {
+      return apiError("Add a customer email to send confirmation, or punch this lead without sending email.", 400);
+    }
   }
 
   if ((!isLeadOnly && sendConfirmation) || submitAsCpEoi) {
@@ -837,7 +840,7 @@ async function postPartnerLead(req: Request) {
   }
 
   deferWork("partner.lead.side-effects", async () => {
-    if (sendConfirmation) {
+    if (sendConfirmation && leadSnapshot.customerEmail.trim()) {
       try {
         const emailResult = await NotificationService.notifyCustomerConfirmation({
           customerEmail: leadSnapshot.customerEmail,

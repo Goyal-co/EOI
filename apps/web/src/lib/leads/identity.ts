@@ -13,20 +13,31 @@ function isUniqueLeadIdConflict(err: unknown): boolean {
   return /leadId/i.test(targets) || /leadId/i.test(String(e.message || ""));
 }
 
+export function optionalCustomerEmail(email?: string | null): string {
+  return (email || "").trim().toLowerCase();
+}
+
+export function customerEmailOrClauses(email?: string | null) {
+  const emailLower = optionalCustomerEmail(email);
+  return emailLower
+    ? [{ customerEmail: { equals: emailLower, mode: "insensitive" as const } }]
+    : [];
+}
+
 export async function findLeadIdentityByContact(mobile: string, email: string, tx: Tx = prisma) {
   const phone = normalizeMobile(mobile);
-  const emailLower = email.trim().toLowerCase();
+  const emailLower = optionalCustomerEmail(email);
   return tx.leadIdentity.findFirst({
     where: {
       OR: [
         { primaryPhone: phone },
-        { primaryEmail: { equals: emailLower, mode: "insensitive" } },
+        ...(emailLower ? [{ primaryEmail: { equals: emailLower, mode: "insensitive" as const } }] : []),
         {
           leads: {
             some: {
               OR: [
                 { customerMobile: phone },
-                { customerEmail: { equals: emailLower, mode: "insensitive" } },
+                ...customerEmailOrClauses(emailLower),
               ],
             },
           },
@@ -51,7 +62,7 @@ export async function resolveOrCreateLeadIdentity(params: {
 }): Promise<{ identityId: string; publicLeadId: string; created: boolean }> {
   const client = params.tx ?? prisma;
   const phone = normalizeMobile(params.mobile);
-  const emailLower = params.email.trim().toLowerCase();
+  const emailLower = optionalCustomerEmail(params.email);
 
   const existing = await findLeadIdentityByContact(phone, emailLower, client);
   if (existing) {
@@ -70,7 +81,7 @@ export async function resolveOrCreateLeadIdentity(params: {
             OR: [
               { customerMobile: phone },
               ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-              { customerEmail: { equals: emailLower, mode: "insensitive" } },
+              ...customerEmailOrClauses(emailLower),
               { leadId: existing.leadId },
             ],
           },
@@ -93,7 +104,7 @@ export async function resolveOrCreateLeadIdentity(params: {
       OR: [
         { customerMobile: phone },
         ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-        { customerEmail: { equals: emailLower, mode: "insensitive" } },
+        ...customerEmailOrClauses(emailLower),
       ],
     },
     orderBy: { createdAt: "asc" },
@@ -134,7 +145,7 @@ export async function resolveOrCreateLeadIdentity(params: {
             OR: [
               { customerMobile: phone },
               ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-              { customerEmail: { equals: emailLower, mode: "insensitive" } },
+              ...customerEmailOrClauses(emailLower),
               { leadId: publicLeadId },
             ],
           },

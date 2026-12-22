@@ -125,7 +125,10 @@ export function FileUpload({
         <p className="text-sm text-foreground font-medium">
           {multiple ? "Drop files here or click to upload" : "Drop file here or click to upload"}
         </p>
-        <p className="text-xs text-muted-foreground mt-1">Max {(maxSize / 1024 / 1024).toFixed(0)}MB — {accept}</p>
+        <p className="text-xs text-muted-foreground mt-1">
+          Max {(maxSize / 1024 / 1024).toFixed(0)}MB
+          {accept && accept !== "*/*" ? ` — ${accept}` : " — any file format"}
+        </p>
         <input
           ref={inputRef}
           type="file"

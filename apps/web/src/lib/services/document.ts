@@ -13,6 +13,20 @@ function bucketName() {
   return getS3Bucket();
 }
 
+const REGISTRATION_DOC_TYPES = new Set(["RERA_CERT", "PAN", "GST_CERT", "CHEQUE"]);
+
+const BLOCKED_UPLOAD_MIME = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+  "application/javascript",
+  "text/javascript",
+  "application/x-msdownload",
+  "application/x-msdos-program",
+  "application/x-sh",
+  "application/x-bat",
+]);
+
 const ALLOWED_TYPES: Record<string, string[]> = {
   CHEQUE: ["image/jpeg", "image/png", "application/pdf"],
   PAN: ["image/jpeg", "image/png", "application/pdf"],
@@ -73,6 +87,17 @@ export class DocumentService {
     if (name.endsWith(".webp")) return "image/webp";
     if (name.endsWith(".gif")) return "image/gif";
     if (name.endsWith(".pdf")) return "application/pdf";
+    if (name.endsWith(".doc")) return "application/msword";
+    if (name.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (name.endsWith(".xls")) return "application/vnd.ms-excel";
+    if (name.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    if (name.endsWith(".txt")) return "text/plain";
+    if (name.endsWith(".csv")) return "text/csv";
+    if (name.endsWith(".heic")) return "image/heic";
+    if (name.endsWith(".heif")) return "image/heif";
+    if (name.endsWith(".webp")) return "image/webp";
+    if (name.endsWith(".bmp")) return "image/bmp";
+    if (name.endsWith(".zip")) return "application/zip";
     return null;
   }
 
@@ -125,13 +150,18 @@ export class DocumentService {
   static validateFile(type: DocumentType, mimeType: string, size: number): string | null {
     if (type === "SUPPORT_MEDIA") {
       if (!isSupportMediaMime(mimeType)) return "Upload an image, video, or audio file, then send the ticket again.";
+    } else if (REGISTRATION_DOC_TYPES.has(type)) {
+      const mime = (mimeType || "application/octet-stream").toLowerCase();
+      if (BLOCKED_UPLOAD_MIME.has(mime) || mime.includes("html") || mime.includes("javascript")) {
+        return "This file type cannot be used for registration. Choose a document, image, PDF, or spreadsheet and upload again.";
+      }
     } else {
       const allowed = ALLOWED_TYPES[type];
       if (!allowed?.includes(mimeType)) {
-        if (type === "EOI_DOCUMENT" || type === "CHEQUE" || type === "PAN" || type === "AADHAAR") {
+        if (type === "EOI_DOCUMENT" || type === "AADHAAR") {
           return "Use a PDF, JPEG, or PNG file, then upload again.";
         }
-        if (type === "RERA_CERT" || type === "GST_CERT" || type === "BROCHURE" || type === "COST_SHEET") {
+        if (type === "BROCHURE" || type === "COST_SHEET") {
           return "Use a PDF file, then upload again.";
         }
         return "This file type is not allowed. Choose a supported file and upload again.";

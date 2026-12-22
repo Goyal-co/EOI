@@ -153,6 +153,9 @@ export class NotificationService {
     entityId?: string;
     intentType?: string;
   }) {
+    if (!(params.customerEmail || "").trim()) {
+      return { success: false, skipped: true, mocked: false };
+    }
     // Only the public Lead ID is customer-facing; never fall back to internal ids.
     const leadId = params.leadId?.trim() || "";
     const isLeadOnly = params.intentType === "LEAD_ONLY";
@@ -204,6 +207,9 @@ export class NotificationService {
     entityId: string;
     leadId?: string;
   }) {
+    if (!(params.customerEmail || "").trim()) {
+      return { success: false, skipped: true, mocked: false };
+    }
     const leadId = params.leadId || params.entityId;
     const email = await this.resolveEmail(
       "LEAD_ONLY_ACCEPTED",

@@ -247,8 +247,8 @@ function PartnerLeadsContent() {
         canActivate: true,
         availableProjects: projects,
         mappedProjects: (data.mappedProjects as MappedProject[]) || lead.mappedProjects,
-        customerMobile: data.customerMobile || lead.customerMobile,
-        customerEmail: data.customerEmail || lead.customerEmail,
+        customerMobile: typeof data.customerMobile === "string" ? data.customerMobile : lead.customerMobile,
+        customerEmail: typeof data.customerEmail === "string" ? data.customerEmail : lead.customerEmail,
       };
       setSelectedLead(updated);
       setMapProjectId(projects[0]?.id || "");
@@ -327,8 +327,8 @@ function PartnerLeadsContent() {
       if (!res.ok) throw new Error(partnerApiFailureMessage(res, data, "update contact details"));
       const updated = {
         ...selectedLead,
-        customerEmail: data.customerEmail ?? editEmail.trim(),
-        customerMobile: data.customerMobile ?? editMobile.trim(),
+        customerEmail: typeof data.customerEmail === "string" ? data.customerEmail : editEmail.trim(),
+        customerMobile: typeof data.customerMobile === "string" ? data.customerMobile : editMobile.trim(),
       };
       setSelectedLead(updated);
       setEditingContact(false);
@@ -347,6 +347,7 @@ function PartnerLeadsContent() {
 
   const canSendConfirmation = (lead: Lead) =>
     confirmationFlowEnabled === true &&
+    Boolean(lead.customerEmail?.trim()) &&
     (!lead.confirmationStatus || lead.confirmationStatus === "PENDING");
 
   const showActivate = (lead: Lead) =>

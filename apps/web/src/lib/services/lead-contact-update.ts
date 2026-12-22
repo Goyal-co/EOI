@@ -1,5 +1,6 @@
 import { prisma } from "@goyal/db";
 import { normalizeEmail } from "@goyal/types";
+import { customerEmailOrClauses, optionalCustomerEmail } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
 
 export async function updateLeadCustomerContact(params: {
@@ -29,14 +30,14 @@ export async function updateLeadCustomerContact(params: {
   }
 
   const nextEmail = params.email !== undefined
-    ? normalizeEmail(params.email)
+    ? optionalCustomerEmail(params.email)
     : lead.customerEmail;
   const nextMobile = params.mobile !== undefined
     ? normalizeMobile(params.mobile)
     : lead.customerMobile;
 
-  if (params.email !== undefined && !nextEmail) {
-    throw new Error("Enter the customer's email address.");
+  if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+    throw new Error("Enter a valid customer email address, for example name@email.com.");
   }
   if (params.mobile !== undefined && !isValidMobile(nextMobile)) {
     throw new Error("Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.");
@@ -54,7 +55,7 @@ export async function updateLeadCustomerContact(params: {
       journeyStatus: { not: "REJECTED" },
       OR: [
         { customerMobile: nextMobile },
-        { customerEmail: { equals: nextEmail, mode: "insensitive" } },
+        ...customerEmailOrClauses(nextEmail),
       ],
     },
     select: { id: true },

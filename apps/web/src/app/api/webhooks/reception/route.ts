@@ -106,53 +106,63 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
     });
   }
 
+  // projectId/projectName on a site visit is the site being visited, which can
+  // differ from the punched project. Match the CP association first, then keep
+  // the visited project on the CRM / history payload.
+  const projectMatch = {
+    ...(projectId ? { projectId } : {}),
+    ...(projectName
+      ? { project: { name: { equals: projectName, mode: "insensitive" as const } } }
+      : {}),
+  };
+
   if (leads.length === 0 && crmLeadId) {
+    const crmWhere = {
+      titanCrmId: crmLeadId,
+      journeyStatus: { not: "REJECTED" as const },
+      ...(cpId ? { cpId } : {}),
+    };
     leads = await prisma.lead.findMany({
-      where: {
-        titanCrmId: crmLeadId,
-        journeyStatus: { not: "REJECTED" },
-        ...(cpId ? { cpId } : {}),
-        ...(projectId ? { projectId } : {}),
-        ...(projectName
-          ? { project: { name: { equals: projectName, mode: "insensitive" } } }
-          : {}),
-      },
+      where: { ...crmWhere, ...projectMatch },
       include,
     });
+    if (leads.length === 0 && (projectId || projectName)) {
+      leads = await prisma.lead.findMany({ where: crmWhere, include });
+    }
     matchedByExactId = leads.length === 1;
   }
 
   if (leads.length === 0 && publicLeadId) {
+    const publicWhere = {
+      leadId: publicLeadId,
+      journeyStatus: { not: "REJECTED" as const },
+      ...(cpId ? { cpId } : {}),
+    };
     leads = await prisma.lead.findMany({
-      where: {
-        leadId: publicLeadId,
-        journeyStatus: { not: "REJECTED" },
-        ...(cpId ? { cpId } : {}),
-        ...(projectId ? { projectId } : {}),
-        ...(projectName
-          ? { project: { name: { equals: projectName, mode: "insensitive" } } }
-          : {}),
-      },
+      where: { ...publicWhere, ...projectMatch },
       include,
     });
+    if (leads.length === 0 && (projectId || projectName)) {
+      leads = await prisma.lead.findMany({ where: publicWhere, include });
+    }
   }
 
   if (leads.length === 0 && mobile) {
+    const mobileWhere = {
+      journeyStatus: { not: "REJECTED" as const },
+      OR: [
+        { customerMobile: mobile },
+        { customerMobile: { endsWith: mobile } },
+      ],
+      ...(cpId ? { cpId } : {}),
+    };
     leads = await prisma.lead.findMany({
-      where: {
-        journeyStatus: { not: "REJECTED" },
-        OR: [
-          { customerMobile: mobile },
-          { customerMobile: { endsWith: mobile } },
-        ],
-        ...(cpId ? { cpId } : {}),
-        ...(projectId ? { projectId } : {}),
-        ...(projectName
-          ? { project: { name: { equals: projectName, mode: "insensitive" } } }
-          : {}),
-      },
+      where: { ...mobileWhere, ...projectMatch },
       include,
     });
+    if (leads.length === 0 && (projectId || projectName)) {
+      leads = await prisma.lead.findMany({ where: mobileWhere, include });
+    }
   }
 
   if (leads.length === 0) {
@@ -218,6 +228,8 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
             publicLeadId: lead.leadId,
             source: "reception_webhook",
             repeat: wasComplete,
+            visitedProjectId: projectId,
+            visitedProjectName: projectName,
           },
         });
 
@@ -225,13 +237,15 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
         const { punchSiteVisitToCrm } = await import("@/lib/services/goyal-crm-sync");
         const { buildIdentityProjectHistory } = await import("@/lib/leads/identity");
         const projectHistory = await buildIdentityProjectHistory(identityId);
+        const visitedProjectId = projectId || lead.projectId;
+        const visitedProjectName = projectName || lead.project?.name;
         await punchSiteVisitToCrm({
           leadDbId: lead.id,
           crmLeadId: crmLeadId || lead.titanCrmId,
           customerMobile: lead.customerMobile,
           publicLeadId: lead.leadId,
-          projectId: lead.projectId || projectId,
-          projectName: lead.project?.name || projectName,
+          projectId: visitedProjectId,
+          projectName: visitedProjectName,
           visitingCpId: lead.cpId || cpId,
           visitingCpName: lead.cp?.companyName || lead.cp?.user?.name || null,
           visitingCpMobile: lead.cp?.mobile || null,
@@ -241,8 +255,8 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
           projectHistory,
           siteVisitHistory: [
             {
-              projectId: lead.projectId || projectId,
-              projectName: lead.project?.name || projectName,
+              projectId: visitedProjectId,
+              projectName: visitedProjectName,
               cpId: lead.cpId || cpId,
               cpName: lead.cp?.companyName || lead.cp?.user?.name || null,
               salespersonName,
@@ -258,7 +272,10 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
 
     const notificationResults = await Promise.allSettled(
       notifyTargets.map((lead) =>
-        notifyMilestone(lead.id, "SITE_VISIT_COMPLETED", { salesperson }),
+        notifyMilestone(lead.id, "SITE_VISIT_COMPLETED", {
+          salesperson,
+          projectName: projectName || lead.project?.name,
+        }),
       ),
     );
     logNotificationFailures(notificationResults);
@@ -366,10 +383,16 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
 
     const notificationResults = await Promise.allSettled([
       ...siteVisitNotify.map((id) =>
-        notifyMilestone(id, "SITE_VISIT_COMPLETED", { salesperson: salespersonName }),
+        notifyMilestone(id, "SITE_VISIT_COMPLETED", {
+          salesperson: salespersonName,
+          projectName,
+        }),
       ),
       ...bookedNotify.map((id) =>
-        notifyMilestone(id, "BOOKED", { salesperson: salespersonName }),
+        notifyMilestone(id, "BOOKED", {
+          salesperson: salespersonName,
+          projectName,
+        }),
       ),
     ]);
     logNotificationFailures(notificationResults);
@@ -410,7 +433,7 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
 async function notifyMilestone(
   leadId: string,
   milestone: "SITE_VISIT_COMPLETED" | "BOOKED",
-  extras?: { salesperson?: string | null },
+  extras?: { salesperson?: string | null; projectName?: string | null },
 ) {
   const lead = await getLeadForNotification(leadId);
   const customerEmail = (
@@ -444,7 +467,7 @@ async function notifyMilestone(
     companyName: lead.cp.companyName || undefined,
     cpEmail: lead.cp.user.email,
     cpUserId: lead.cp.user.id,
-    projectName: lead.project.name,
+    projectName: extras?.projectName || lead.project.name,
     salespersonName: extras?.salesperson || undefined,
     teamMemberEmail: lead.teamMember?.email || undefined,
     teamMemberName: lead.teamMember?.name || lead.fosName || undefined,

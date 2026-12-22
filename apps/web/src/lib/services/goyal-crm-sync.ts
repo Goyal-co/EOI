@@ -41,7 +41,7 @@ export async function punchPartnerLeadToCrm(params: {
       customerName: params.customerName,
       phone: params.customerMobile,
       mobile: params.customerMobile,
-      email: params.customerEmail,
+      email: params.customerEmail.trim() || undefined,
       projectName: params.projectName,
       projectId: params.projectId || undefined,
       city: params.city || undefined,

@@ -73,9 +73,9 @@ export default function PartnerRegisterPage() {
   const hints = useMemo(() => {
     const base = getRegistrationStepHints(step, step1, step2);
     if (step === 1) {
-      if (!docs.reraCert) base.push("Upload RERA certificate PDF");
-      if (!docs.panDoc) base.push("Upload PAN document PDF");
-      if (!docs.cheque) base.push("Upload cancelled cheque image");
+      if (!docs.reraCert) base.push("Upload the RERA certificate");
+      if (!docs.panDoc) base.push("Upload the PAN document");
+      if (!docs.cheque) base.push("Upload the cancelled cheque");
     }
     return base;
   }, [step, step1, step2, docs]);
@@ -196,32 +196,32 @@ export default function PartnerRegisterPage() {
             />
             <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2">
               <FileUpload
-                label="RERA Certificate (PDF)"
-                accept=".pdf,application/pdf"
+                label="RERA Certificate"
+                accept="*/*"
                 maxSize={10 * 1024 * 1024}
                 file={docMeta.reraCert || null}
                 onUpload={(file) => setDoc("reraCert", file)}
                 onRemove={() => setDoc("reraCert", null)}
               />
               <FileUpload
-                label="PAN Document (PDF)"
-                accept=".pdf,application/pdf"
+                label="PAN Document"
+                accept="*/*"
                 maxSize={10 * 1024 * 1024}
                 file={docMeta.panDoc || null}
                 onUpload={(file) => setDoc("panDoc", file)}
                 onRemove={() => setDoc("panDoc", null)}
               />
               <FileUpload
-                label="Cancelled Cheque (Image)"
-                accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                label="Cancelled Cheque"
+                accept="*/*"
                 maxSize={10 * 1024 * 1024}
                 file={docMeta.cheque || null}
                 onUpload={(file) => setDoc("cheque", file)}
                 onRemove={() => setDoc("cheque", null)}
               />
               <FileUpload
-                label="GST Certificate (PDF, optional)"
-                accept=".pdf,application/pdf"
+                label="GST Certificate (optional)"
+                accept="*/*"
                 maxSize={10 * 1024 * 1024}
                 file={docMeta.gstCert || null}
                 onUpload={(file) => setDoc("gstCert", file)}

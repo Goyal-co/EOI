@@ -308,6 +308,14 @@ export function PunchLeadModal({
   };
 
   const handleSubmit = async (sendConfirmation: boolean) => {
+    if (sendConfirmation && !form.email.trim()) {
+      addToast({
+        type: "error",
+        title: "Email needed",
+        message: "Add a customer email to send confirmation, or save the lead as a draft without emailing.",
+      });
+      return;
+    }
     if (!validateStep0()) {
       setAttemptedContinue(true);
       setStep(0);
@@ -501,7 +509,7 @@ export function PunchLeadModal({
               />
             </div>
             <Input
-              label="Email"
+              label="Email (optional)"
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -581,13 +589,15 @@ export function PunchLeadModal({
                 <div className="flex justify-between"><span className="text-muted-foreground">Project</span><span className="font-medium">{activeProjectName}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Customer</span><span className="font-medium">{form.customerName}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Mobile</span><span className="font-medium">{form.mobile}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Email</span><span className="font-medium">{form.email}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Email</span><span className="font-medium">{form.email.trim() || "Not provided"}</span></div>
               </div>
               <p className="text-muted-foreground text-xs">
                 {confirmationFlowEnabled === true
-                  ? "Save as draft without emailing, or send a confirmation email now. Phone and email stay protected for 15 days after punch."
+                  ? (form.email.trim()
+                    ? "Save as draft without emailing, or send a confirmation email now. Phone and email stay protected for 15 days after punch."
+                    : "Save as draft. Add a customer email if you want to send confirmation. Phone stays protected for 15 days after punch.")
                   : confirmationFlowEnabled === false
-                    ? "Punch this lead to save the customer. Phone and email stay protected for 15 days after punch."
+                    ? "Punch this lead to save the customer. Phone stays protected for 15 days after punch."
                     : "Loading portal permissions…"}
               </p>
             </div>
@@ -604,7 +614,12 @@ export function PunchLeadModal({
                   <Button variant="outline" loading={loading} onClick={() => handleSubmit(false)}>
                     Save as Draft
                   </Button>
-                  <Button variant="gold" loading={loading} onClick={() => handleSubmit(true)}>
+                  <Button
+                    variant="gold"
+                    loading={loading}
+                    disabled={!form.email.trim()}
+                    onClick={() => handleSubmit(true)}
+                  >
                     Punch Lead &amp; Send Confirmation
                   </Button>
                 </>

@@ -98,7 +98,10 @@ export const leadCreateSchema = z.object({
     }, "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671."),
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Enter a valid customer email address, for example name@email.com."),
+    z.union([
+      z.literal(""),
+      z.string().email("Enter a valid customer email address, for example name@email.com."),
+    ]).optional().default(""),
   ),
   projectId: z.string().min(1, "Select a project before punching this lead."),
   configuration: z.string().optional(),
