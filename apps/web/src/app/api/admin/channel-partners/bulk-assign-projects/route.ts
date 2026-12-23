@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 const bulkAssignSchema = z.object({
@@ -9,7 +9,7 @@ const bulkAssignSchema = z.object({
 });
 
 export const POST = withApiRoute("admin.channel-partners.bulk-assign-projects", async (req: Request) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const body = await req.json().catch(() => null);

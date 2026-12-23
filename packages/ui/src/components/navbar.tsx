@@ -75,6 +75,15 @@ export function Navbar({
               aria-label="Search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchResults[0] && onSearchSelect) {
+                  e.preventDefault();
+                  onSearchSelect(searchResults[0].href);
+                }
+                if (e.key === "Escape") {
+                  onSearchChange("");
+                }
+              }}
               className="h-9 w-full rounded-lg border border-border bg-blue-50/50 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
             {searchResults.length > 0 && (

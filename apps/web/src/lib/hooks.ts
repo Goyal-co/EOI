@@ -130,6 +130,7 @@ export function usePartnerLeads(filters?: Record<string, string>) {
       }
       return data;
     },
+    placeholderData: (previous) => previous,
   });
 }
 

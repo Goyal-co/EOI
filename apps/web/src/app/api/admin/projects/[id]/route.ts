@@ -1,9 +1,10 @@
 import { prisma } from "@goyal/db";
 import { adminProjectPatchSchema, projectEoiRuleSchema } from "@goyal/types";
 import { NotificationService, isAdminNotificationEnabled } from "@goyal/email";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { resolveProjectBannerUrl } from "@/lib/project-banner";
 import { DocumentService } from "@/lib/services/document";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 function normalizeLocationLink(value: string | undefined): string | null | undefined {
   if (value === undefined) return undefined;
@@ -11,7 +12,7 @@ function normalizeLocationLink(value: string | undefined): string | null | undef
   return value.trim();
 }
 export const GET = withApiRoute("admin.projects.id.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -28,7 +29,7 @@ export const GET = withApiRoute("admin.projects.id.get", async (_req: Request, {
 });
 
 export const PATCH = withApiRoute("admin.projects.id.patch", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -36,6 +37,8 @@ export const PATCH = withApiRoute("admin.projects.id.patch", async (req: Request
   const { eoiRule, ...rest } = body;
   const parsed = adminProjectPatchSchema.safeParse(rest);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
+  const ruleParsed = eoiRule ? projectEoiRuleSchema.safeParse(eoiRule) : null;
+  if (ruleParsed && !ruleParsed.success) return apiError(ruleParsed.error.errors[0].message);
 
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) return apiError("Project not found", 404);
@@ -58,23 +61,36 @@ export const PATCH = withApiRoute("admin.projects.id.patch", async (req: Request
     },
   });
 
-  if (eoiRule) {
-    const ruleParsed = projectEoiRuleSchema.safeParse(eoiRule);
-    if (ruleParsed.success) {
-      await prisma.eOIRule.upsert({
-        where: { projectId: id },
-        create: {
-          projectId: id,
-          minBudget: ruleParsed.data.minBudget,
-          requiredDocuments: ruleParsed.data.requiredDocuments || [],
-        },
-        update: {
-          minBudget: ruleParsed.data.minBudget,
-          requiredDocuments: ruleParsed.data.requiredDocuments || [],
-        },
-      });
-    }
+  if (ruleParsed?.success) {
+    await prisma.eOIRule.upsert({
+      where: { projectId: id },
+      create: {
+        projectId: id,
+        minBudget: ruleParsed.data.minBudget,
+        requiredDocuments: ruleParsed.data.requiredDocuments || [],
+      },
+      update: {
+        minBudget: ruleParsed.data.minBudget,
+        requiredDocuments: ruleParsed.data.requiredDocuments || [],
+      },
+    });
   }
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROJECT_UPDATED",
+    entityType: "Project",
+    entityId: project.id,
+    metadata: {
+      name: project.name,
+      fields: Object.keys(parsed.data),
+      status: project.status,
+      eoiStatus: project.eoiStatus,
+      previousStatus: existing.status,
+      previousEoiStatus: existing.eoiStatus,
+    },
+    ipAddress: getIpFromRequest(req),
+  });
 
   const eoiStatusChanged = parsed.data.eoiStatus && parsed.data.eoiStatus !== existing.eoiStatus;
   const statusChanged = parsed.data.status && parsed.data.status !== existing.status;
@@ -101,8 +117,8 @@ export const PATCH = withApiRoute("admin.projects.id.patch", async (req: Request
   return apiResponse(project);
 });
 
-export const DELETE = withApiRoute("admin.projects.id.delete", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+export const DELETE = withApiRoute("admin.projects.id.delete", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const { error, session } = await withAuth(["ADMIN"]);
   if (error) return error;
   const { id } = await params;
 
@@ -129,6 +145,15 @@ export const DELETE = withApiRoute("admin.projects.id.delete", async (_req: Requ
     await tx.projectAsset.deleteMany({ where: { projectId: id } });
     await tx.eOIRule.deleteMany({ where: { projectId: id } });
     await tx.project.delete({ where: { id } });
+  });
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROJECT_DELETED",
+    entityType: "Project",
+    entityId: id,
+    metadata: { name: project.name, eoiCount: project.eois.length },
+    ipAddress: getIpFromRequest(req),
   });
 
   await Promise.allSettled(fileUrls.map((fileUrl) => DocumentService.deleteStoredFile(fileUrl)));

@@ -81,7 +81,7 @@ export async function notifyAdminsSupportTicketCreated(params: {
 }) {
   // Cap fan-out to avoid notification storms on large admin fleets.
   const admins = await prisma.user.findMany({
-    where: { role: "ADMIN", status: "ACTIVE" },
+    where: { role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
     select: { id: true },
     orderBy: { createdAt: "asc" },
     take: 25,
@@ -154,7 +154,7 @@ export async function notifyAdminsOfPartnerReply(params: {
     return;
   }
   const admins = await prisma.user.findMany({
-    where: { role: "ADMIN", status: "ACTIVE" },
+    where: { role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
     select: { id: true },
     orderBy: { createdAt: "asc" },
     take: 10,

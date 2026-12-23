@@ -1,21 +1,80 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { backfillMissingIdentityHistoryEvents, ensureLeadHasIdentity } from "@/lib/leads/identity";
+
+let orphanBackfill: Promise<void> | null = null;
+let lastBackfillAt = 0;
+const BACKFILL_INTERVAL_MS = 5 * 60 * 1000;
+
+const JOURNEY_STATUSES = [
+  "ACTIVE",
+  "CONFIRMATION_PENDING",
+  "DRAFT",
+  "SUBMITTED",
+  "APPROVED",
+  "BOOKED",
+  "REJECTED",
+  "CORRECTION_PENDING",
+  "LEAD_CONFIRMED",
+] as const;
+
+async function backfillOrphanLeadIdentities() {
+  if (!orphanBackfill) {
+    orphanBackfill = (async () => {
+      const orphans = await prisma.lead.findMany({
+        where: { identityId: null },
+        select: {
+          id: true,
+          identityId: true,
+          customerMobile: true,
+          customerEmail: true,
+          leadId: true,
+          intentType: true,
+          project: { select: { name: true } },
+        },
+        take: 500,
+      });
+
+      for (const lead of orphans) {
+        await ensureLeadHasIdentity(lead);
+      }
+    })().finally(() => {
+      orphanBackfill = null;
+    });
+  }
+
+  await orphanBackfill;
+}
 
 /** List canonical lead identities (one row per public Lead ID). */
 export const GET = withApiRoute("admin.lead-identities.list", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
+
+  if (Date.now() - lastBackfillAt > BACKFILL_INTERVAL_MS) {
+    lastBackfillAt = Date.now();
+    try {
+      await backfillOrphanLeadIdentities();
+      await backfillMissingIdentityHistoryEvents();
+    } catch (backfillError) {
+      lastBackfillAt = 0;
+      throw backfillError;
+    }
+  }
 
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.trim() || "";
   const projectId = searchParams.get("projectId");
   const cpId = searchParams.get("cpId");
+  const intent = searchParams.get("intent");
+  const journey = searchParams.get("journey");
 
   const identities = await prisma.leadIdentity.findMany({
     where: {
       ...(q
         ? {
             OR: [
+              { id: q },
               { leadId: { contains: q, mode: "insensitive" } },
               { primaryPhone: { contains: q } },
               { primaryEmail: { contains: q, mode: "insensitive" } },
@@ -23,6 +82,7 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
                 leads: {
                   some: {
                     OR: [
+                      { id: q },
                       { customerName: { contains: q, mode: "insensitive" } },
                       { customerMobile: { contains: q } },
                       { customerEmail: { contains: q, mode: "insensitive" } },
@@ -33,22 +93,22 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
             ],
           }
         : {}),
-      ...(projectId || cpId
-        ? {
-            leads: {
-              some: {
-                ...(projectId ? { projectId } : {}),
-                ...(cpId ? { cpId } : {}),
-              },
-            },
-          }
-        : {}),
+      leads: {
+        some: {
+          ...(projectId ? { projectId } : {}),
+          ...(cpId ? { cpId } : {}),
+          ...(intent === "EOI" || intent === "LEAD_ONLY" ? { intentType: intent } : {}),
+          ...(journey && (JOURNEY_STATUSES as readonly string[]).includes(journey) ? { journeyStatus: journey as never } : {}),
+        },
+      },
     },
     include: {
       leads: {
         orderBy: { createdAt: "desc" },
-        take: 1,
+        take: 20,
         select: {
+          projectId: true,
+          cpId: true,
           customerName: true,
           customerMobile: true,
           customerEmail: true,
@@ -70,7 +130,14 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
 
   return apiResponse(
     identities.map((identity) => {
-      const latest = identity.leads[0];
+      const latest =
+        identity.leads.find((lead) => {
+          if (projectId && lead.projectId !== projectId) return false;
+          if (cpId && lead.cpId !== cpId) return false;
+          if ((intent === "EOI" || intent === "LEAD_ONLY") && lead.intentType !== intent) return false;
+          if (journey && (JOURNEY_STATUSES as readonly string[]).includes(journey) && lead.journeyStatus !== journey) return false;
+          return true;
+        }) || identity.leads[0];
       return {
         id: identity.id,
         leadId: identity.leadId,
@@ -83,6 +150,7 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
         latestCp: latest?.cp.user.name || latest?.cp.companyName || null,
         latestTeamMember: latest?.teamMember?.name || latest?.fosName || null,
         latestJourneyStatus: latest?.journeyStatus || null,
+        latestIntentType: latest?.intentType || null,
         latestSiteVisitStatus: latest?.siteVisitStatus || null,
         createdAt: identity.createdAt,
         updatedAt: identity.updatedAt,

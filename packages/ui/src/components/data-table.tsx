@@ -83,14 +83,6 @@ export function DataTable<T extends object>({
     }
   };
 
-  if (loading) {
-    return (
-      <Card className={cn("p-6", className)}>
-        <LoadingSkeleton rows={5} />
-      </Card>
-    );
-  }
-
   return (
     <Card className={cn("overflow-hidden", className)}>
       {filters && (
@@ -101,7 +93,11 @@ export function DataTable<T extends object>({
           {filters}
         </FilterBar>
       )}
-      {data.length === 0 ? (
+      {loading ? (
+        <div className="p-6">
+          <LoadingSkeleton rows={5} />
+        </div>
+      ) : data.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div className="overflow-x-auto">
@@ -155,10 +151,19 @@ export function DataTable<T extends object>({
                     key={rowId}
                     className={cn(
                       "border-b border-border/60 transition-colors",
-                      onRowClick && "cursor-pointer hover:bg-blue-50/40",
+                      onRowClick && "cursor-pointer hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600/30",
                       selectionEnabled && selectedIds.includes(rowId) && "bg-blue-50/50"
                     )}
+                    tabIndex={onRowClick ? 0 : undefined}
                     onClick={() => onRowClick?.(row)}
+                    onKeyDown={(event) => {
+                      if (!onRowClick) return;
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onRowClick(row);
+                      }
+                    }}
                   >
                     {selectionEnabled && (
                       <td

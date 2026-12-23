@@ -14,6 +14,7 @@ import {
   LoadingSkeleton,
 } from "@goyal/ui";
 import { Image as ImageIcon, Pencil, Plus, Trash2 } from "lucide-react";
+import { useAdminRole } from "@/lib/use-admin-role";
 import {
   PARTNER_PROMO_HEIGHT,
   PARTNER_PROMO_IMAGE_MAX_BYTES,
@@ -75,6 +76,7 @@ function detectMediaKind(file: File): MediaKind {
 }
 
 export default function AdminPromotionsPage() {
+  const { canDelete } = useAdminRole();
   const { addToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<Promotion[]>([]);
@@ -368,9 +370,11 @@ export default function AdminPromotionsPage() {
                     <Pencil className="mr-1 h-3.5 w-3.5" />
                     Edit
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => void remove(r)}>
-                    <Trash2 className="h-3.5 w-3.5 text-error" />
-                  </Button>
+                  {canDelete && (
+                    <Button variant="outline" size="sm" onClick={() => void remove(r)} title="Delete promotion" aria-label="Delete promotion">
+                      <Trash2 className="h-3.5 w-3.5 text-error" />
+                    </Button>
+                  )}
                 </div>
               ),
             },

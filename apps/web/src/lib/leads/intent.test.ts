@@ -20,7 +20,7 @@ describe("resolveLeadIntent", () => {
 
   it("rejects LEAD_ONLY on OPEN projects", () => {
     expect(resolveLeadIntent("OPEN", "LEAD_ONLY")).toEqual({
-      error: "Lead-only punching is only available for EOI closed projects",
+      error: "This project is still open for EOI. Submit EOI instead of punching a lead-only record.",
       status: 400,
     });
   });

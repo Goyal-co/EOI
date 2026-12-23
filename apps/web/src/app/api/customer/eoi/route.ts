@@ -181,10 +181,6 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
     },
   });
 
-  await prisma.lead.updateMany({
-    where: { id: eoi.leadId },
-    data: { journeyStatus: "DRAFT" },
-  });
-
+  // Saving the EOI form must not turn an already punched lead back into a draft.
   return apiResponse(updated);
 });

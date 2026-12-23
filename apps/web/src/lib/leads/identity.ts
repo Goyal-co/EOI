@@ -227,6 +227,155 @@ export async function ensureLeadHasIdentity(lead: {
   return resolved.identityId;
 }
 
+let historyBackfill: Promise<void> | null = null;
+
+async function leadHasEvent(
+  identityId: string,
+  leadId: string,
+  type: LeadEventType,
+) {
+  const existing = await prisma.leadEvent.findFirst({
+    where: { identityId, leadId, type },
+    select: { id: true },
+  });
+  return !!existing;
+}
+
+/** Recreate punch/history events for identities that predate event logging. */
+export async function ensureIdentityHistoryEvents(identityId: string) {
+  const identity = await prisma.leadIdentity.findUnique({
+    where: { id: identityId },
+    include: {
+      leads: { orderBy: { createdAt: "asc" } },
+      events: { select: { type: true, leadId: true } },
+    },
+  });
+  if (!identity || identity.leads.length === 0) return;
+
+  const firstLead = identity.leads[0];
+  for (let index = 0; index < identity.leads.length; index += 1) {
+    const lead = identity.leads[index];
+    const punchType: LeadEventType =
+      index === 0
+        ? "PUNCHED"
+        : lead.cpId !== firstLead.cpId
+          ? "CP_ATTACHED"
+          : "MAPPED";
+
+    if (!(await leadHasEvent(identity.id, lead.id, punchType))) {
+      await recordLeadEvent({
+        identityId: identity.id,
+        type: punchType,
+        leadId: lead.id,
+        cpId: lead.cpId,
+        projectId: lead.projectId,
+        actorType: "SYSTEM",
+        occurredAt: lead.createdAt,
+        metadata: { backfilled: true, intentType: lead.intentType },
+      });
+    }
+
+    if (
+      (lead.confirmationStatus === "ACCEPTED" || lead.journeyStatus === "LEAD_CONFIRMED")
+      && !(await leadHasEvent(identity.id, lead.id, "CONFIRMED"))
+    ) {
+      await recordLeadEvent({
+        identityId: identity.id,
+        type: "CONFIRMED",
+        leadId: lead.id,
+        cpId: lead.cpId,
+        projectId: lead.projectId,
+        actorType: "SYSTEM",
+        occurredAt: lead.confirmationRespondedAt || lead.createdAt,
+        metadata: { backfilled: true },
+      });
+    }
+
+    if (
+      (lead.confirmationStatus === "REJECTED" || lead.journeyStatus === "REJECTED")
+      && !(await leadHasEvent(identity.id, lead.id, "REJECTED"))
+    ) {
+      await recordLeadEvent({
+        identityId: identity.id,
+        type: "REJECTED",
+        leadId: lead.id,
+        cpId: lead.cpId,
+        projectId: lead.projectId,
+        actorType: "SYSTEM",
+        occurredAt: lead.confirmationRespondedAt || lead.createdAt,
+        metadata: { backfilled: true },
+      });
+    }
+
+    if (lead.siteVisitStatus === "COMPLETED" && !(await leadHasEvent(identity.id, lead.id, "SITE_VISIT"))) {
+      await recordLeadEvent({
+        identityId: identity.id,
+        type: "SITE_VISIT",
+        leadId: lead.id,
+        cpId: lead.cpId,
+        projectId: lead.projectId,
+        actorType: "SYSTEM",
+        occurredAt: lead.siteVisitDate || lead.updatedAt,
+        metadata: { backfilled: true },
+      });
+    }
+
+    if (lead.journeyStatus === "BOOKED" && !(await leadHasEvent(identity.id, lead.id, "BOOKED"))) {
+      await recordLeadEvent({
+        identityId: identity.id,
+        type: "BOOKED",
+        leadId: lead.id,
+        cpId: lead.cpId,
+        projectId: lead.projectId,
+        actorType: "SYSTEM",
+        occurredAt: lead.updatedAt,
+        metadata: { backfilled: true },
+      });
+    }
+  }
+
+  const hasLock = identity.events.some((event) => event.type === "LOCK_STARTED")
+    || !!(await prisma.leadEvent.findFirst({
+      where: { identityId: identity.id, type: "LOCK_STARTED" },
+      select: { id: true },
+    }));
+  if (!hasLock) {
+    await recordLeadEvent({
+      identityId: identity.id,
+      type: "LOCK_STARTED",
+      leadId: firstLead.id,
+      cpId: firstLead.cpId,
+      projectId: firstLead.projectId,
+      actorType: "SYSTEM",
+      occurredAt: firstLead.createdAt,
+      metadata: { backfilled: true },
+    });
+  }
+}
+
+export async function backfillMissingIdentityHistoryEvents() {
+  if (!historyBackfill) {
+    historyBackfill = (async () => {
+      const identities = await prisma.leadIdentity.findMany({
+        where: { leads: { some: {} } },
+        select: {
+          id: true,
+          _count: { select: { events: true, leads: true } },
+        },
+        take: 300,
+        orderBy: { updatedAt: "desc" },
+      });
+      for (const identity of identities) {
+        if (identity._count.events >= identity._count.leads) continue;
+        await ensureIdentityHistoryEvents(identity.id);
+      }
+    })().finally(() => {
+      historyBackfill = null;
+    });
+  }
+  await historyBackfill;
+}
+
 /** Full project history for CRM punch (all active leads under the identity). */
 export async function buildIdentityProjectHistory(identityId: string) {
   const leads = await prisma.lead.findMany({

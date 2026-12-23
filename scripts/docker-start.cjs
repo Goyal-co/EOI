@@ -1,6 +1,5 @@
 "use strict";
 
-const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
 /**
@@ -17,17 +16,12 @@ for (const key of Object.keys(process.env)) {
 }
 
 console.info("[boot] docker-start — bootstrap then Next.js");
-const bootstrap = path.join(__dirname, "docker-bootstrap.cjs");
-const result = spawnSync(process.execPath, [bootstrap], {
-  stdio: "inherit",
-  env: process.env,
-});
-if (result.error) {
-  console.error("[bootstrap] failed to start:", result.error.message);
-  process.exit(1);
-}
-if (result.status !== 0) {
-  process.exit(result.status ?? 1);
-}
-
-require("./apps/web/server.js");
+const { main: bootstrap } = require(path.join(__dirname, "docker-bootstrap.cjs"));
+bootstrap()
+  .then(() => {
+    require("./apps/web/server.js");
+  })
+  .catch((error) => {
+    console.error("[bootstrap] failed:", error && error.message ? error.message : error);
+    process.exit(1);
+  });

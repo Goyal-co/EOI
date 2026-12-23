@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
-  Button, Input, PageHeader, StatusBadge, useToast, cn, LoadingSkeleton, EmptyState,
+  Button, Input, PageHeader, useToast, cn, LoadingSkeleton, EmptyState,
 } from "@goyal/ui";
 import {
   Search, Send, CheckCircle, Filter, MessageSquare, ImagePlus,
@@ -89,8 +90,12 @@ function statusTone(status: string) {
 
 export default function AdminSupportPage() {
   const { addToast } = useToast();
-  const [status, setStatus] = useState<StatusFilter>("ALL");
-  const [q, setQ] = useState("");
+  const searchParams = useSearchParams();
+  const requestedStatus = searchParams.get("status");
+  const [status, setStatus] = useState<StatusFilter>(
+    requestedStatus === "OPEN" || requestedStatus === "IN_PROGRESS" || requestedStatus === "RESOLVED" ? requestedStatus : "ALL",
+  );
+  const [q, setQ] = useState(searchParams.get("q") || "");
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
   const [meta, setMeta] = useState({ openCount: 0, unassigned: 0, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -154,6 +159,14 @@ export default function AdminSupportPage() {
     const id = setInterval(() => void loadList(), 10000);
     return () => clearInterval(id);
   }, [loadList]);
+
+  useEffect(() => {
+    const id = searchParams.get("id");
+    if (id) {
+      setSelectedId(id);
+      setMobilePane("chat");
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -364,9 +377,6 @@ export default function AdminSupportPage() {
               <p className="truncate text-sm font-semibold text-foreground">{detail.partner.name}</p>
               <p className="truncate text-xs text-muted-foreground">
                 Channel Partner{detail.partner.companyName ? ` · ${detail.partner.companyName}` : ""}
-                <span className="ml-2 inline-flex items-center gap-1 text-emerald-600">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Online
-                </span>
               </p>
             </div>
             <div className="flex shrink-0 gap-2">
@@ -543,7 +553,7 @@ export default function AdminSupportPage() {
         <DetailRow label="Phone" value={detail.partner.mobile || "—"} />
         <DetailRow label="Email" value={detail.partner.email} />
         <Link
-          href={`/admin/channel-partners`}
+          href={`/admin/channel-partners?id=${encodeURIComponent(detail.partner.id)}`}
           className="inline-block text-xs font-semibold text-navy hover:underline"
         >
           View Partner Profile
@@ -637,8 +647,7 @@ export default function AdminSupportPage() {
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <StatusBadge status="OPEN" />
-            <span>{meta.openCount} open</span>
+            <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 font-medium text-blue-700">{meta.openCount} open</span>
             {meta.unassigned > 0 && (
               <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-700">
                 {meta.unassigned} unassigned

@@ -1,6 +1,6 @@
 import { prisma } from "@goyal/db";
 import { supportTicketUpdateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { notifySupportTransfer, supportCategoryLabel } from "@/lib/services/support";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
@@ -26,7 +26,7 @@ function historyLabel(action: string, metadata: unknown): { label: string; detai
 }
 
 export const GET = withApiRoute("admin.support.tickets.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;
@@ -96,8 +96,8 @@ export const GET = withApiRoute("admin.support.tickets.get", async (_req: Reques
       attachmentUrl: m.attachmentUrl,
       attachmentName: m.attachmentName,
       attachmentSize: m.attachmentSize,
-      mine: m.senderUserId === session!.user.id || m.sender.role === "ADMIN",
-      senderName: m.sender.name || (m.sender.role === "ADMIN" ? "Support" : "Partner"),
+      mine: m.senderUserId === session!.user.id || m.sender.role === "ADMIN" || m.sender.role === "CP_MANAGER",
+      senderName: m.sender.name || (m.sender.role === "ADMIN" || m.sender.role === "CP_MANAGER" ? "Support" : "Partner"),
       senderRole: m.sender.role,
     })),
     notes: notes.map((m) => ({
@@ -129,7 +129,7 @@ export const GET = withApiRoute("admin.support.tickets.get", async (_req: Reques
 });
 
 export const PATCH = withApiRoute("admin.support.tickets.patch", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;
@@ -148,10 +148,10 @@ export const PATCH = withApiRoute("admin.support.tickets.patch", async (req: Req
   let assigneeName: string | null = null;
   if (assignedAdminId) {
     const admin = await prisma.user.findFirst({
-      where: { id: assignedAdminId, role: "ADMIN", status: "ACTIVE" },
+      where: { id: assignedAdminId, role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
       select: { id: true, name: true },
     });
-    if (!admin) return apiError("Assignee must be an active admin", 400);
+    if (!admin) return apiError("Assignee must be an active admin or CP manager", 400);
     assigneeName = admin.name || "Admin";
   }
 

@@ -50,10 +50,22 @@ export function ProjectCard({
     <Card
       className={cn(
         "overflow-hidden group",
-        onViewDetails && "cursor-pointer",
+        onViewDetails && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30",
         className,
       )}
       onClick={onViewDetails}
+      tabIndex={onViewDetails ? 0 : undefined}
+      onKeyDown={
+        onViewDetails
+          ? (event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onViewDetails();
+              }
+            }
+          : undefined
+      }
     >
       <div className="relative aspect-[16/5] bg-gradient-to-br from-blue-100 to-blue-200 overflow-hidden">
         {imageUrl ? (
@@ -107,7 +119,7 @@ export function ProjectCard({
               <span className="flex items-center gap-1">{eoiLeadCount} EOI leads</span>
             )}
             {conversionRate !== undefined && (
-              <span className="flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5" />{conversionRate}%</span>
+              <span className="flex items-center gap-1" title="Bookings divided by leads"><TrendingUp className="h-3.5 w-3.5" />{conversionRate}% booked</span>
             )}
           </div>
         )}

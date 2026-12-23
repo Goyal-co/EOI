@@ -17,12 +17,12 @@ async function fetchBookingStatus(leadId: string) {
 }
 
 export const GET = withApiRoute("partner.leads.id.booking-status.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["CHANNEL_PARTNER", "CP_TEAM_MEMBER", "ADMIN"]);
+  const { error, session } = await withAuth(["CHANNEL_PARTNER", "CP_TEAM_MEMBER", "ADMIN", "CP_MANAGER"]);
   if (error) return error;
 
   const { id } = await params;
   const lead = await prisma.lead.findFirst({
-    where: session!.user.role === "ADMIN"
+    where: session!.user.role === "ADMIN" || session!.user.role === "CP_MANAGER"
       ? { id }
       : { id, cpId: session!.user.cpId!, ...leadScopeWhere(session!) },
     select: {

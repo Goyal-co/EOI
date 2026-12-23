@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { daysRemainingUntil, phoneLockWindowMs, priorCpCooldownMs } from "@/lib/leads/phone";
+import { ensureIdentityHistoryEvents } from "@/lib/leads/identity";
 import { DocumentService } from "@/lib/services/document";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { getLeadLockPolicy } from "@/lib/services/system-settings";
@@ -10,10 +11,16 @@ export const GET = withApiRoute("admin.lead-identities.get", async (
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;
+  const existing = await prisma.leadIdentity.findFirst({
+    where: { OR: [{ id }, { leadId: id }] },
+    select: { id: true },
+  });
+  if (existing) await ensureIdentityHistoryEvents(existing.id);
+
   const identity = await prisma.leadIdentity.findFirst({
     where: {
       OR: [{ id }, { leadId: id }],

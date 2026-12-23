@@ -58,6 +58,16 @@ describe("DocumentService.extractKey", () => {
 });
 
 describe("DocumentService.isPrivateStorageUrl", () => {
+  const originalBucket = process.env.S3_BUCKET;
+
+  beforeEach(() => {
+    process.env.S3_BUCKET = "goyal-eoi-documents";
+  });
+
+  afterEach(() => {
+    process.env.S3_BUCKET = originalBucket;
+  });
+
   it("treats /api/files proxy URLs as private", () => {
     expect(DocumentService.isPrivateStorageUrl("/api/files/eoi/admin/file.pdf")).toBe(true);
   });

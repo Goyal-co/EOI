@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useNotifications } from "@/lib/hooks";
+import { useAdminCPs, useNotifications, usePendingEOIs } from "@/lib/hooks";
 import { useGlobalSearch } from "@/components/use-global-search";
 import { useMemo, useState } from "react";
 import { useRequireRole } from "@/lib/use-require-role";
@@ -45,18 +45,33 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data: notifData } = useNotifications();
   const { data: supportMeta } = useSupportUnread();
+  const { data: cpsData } = useAdminCPs();
+  const { data: pendingEois } = usePendingEOIs();
   const [logoutOpen, setLogoutOpen] = useState(false);
   const search = useGlobalSearch();
-  const { allowed } = useRequireRole("ADMIN");
+  const { allowed } = useRequireRole(["ADMIN", "CP_MANAGER"]);
+  const isFullAdmin = session?.user?.role === "ADMIN";
+  const profileRole = isFullAdmin ? "Administrator" : "CP Manager";
+  const pendingCps = Array.isArray(cpsData)
+    ? cpsData.filter((cp: { status?: string }) => cp.status === "PENDING").length
+    : 0;
+  const pendingEoiCount = Array.isArray(pendingEois) ? pendingEois.length : 0;
 
   const sidebarItems = useMemo(
     () =>
-      baseSidebarItems.map((item) =>
-        item.href === "/admin/support"
-          ? { ...item, badge: supportMeta?.liveTickets || undefined }
-          : item,
-      ),
-    [supportMeta?.liveTickets],
+      baseSidebarItems.map((item) => {
+        if (item.href === "/admin/support") {
+          return { ...item, badge: supportMeta?.liveTickets || undefined };
+        }
+        if (item.href === "/admin/channel-partners") {
+          return { ...item, badge: pendingCps || undefined };
+        }
+        if (item.href === "/admin/approvals") {
+          return { ...item, badge: pendingEoiCount || undefined };
+        }
+        return item;
+      }),
+    [supportMeta?.liveTickets, pendingCps, pendingEoiCount],
   );
 
   if (!allowed) return <div className="min-h-screen bg-background" />;
@@ -69,23 +84,24 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           title: "",
           subtitle: "Admin Portal",
           profile: {
-            name: session?.user?.name || "Admin",
-            role: "Administrator",
+            name: session?.user?.name || (isFullAdmin ? "Admin" : "CP Manager"),
+            role: profileRole,
           },
-          onSettingsClick: () => router.push("/admin/settings"),
+          onSettingsClick: () => router.push(isFullAdmin ? "/admin/settings" : "/admin/account"),
+          settingsLabel: isFullAdmin ? "Settings" : "My account",
           onLogout: () => setLogoutOpen(true),
         }}
         navbar={{
-          searchPlaceholder: "Search projects, partners, EOIs...",
+          searchPlaceholder: "Search projects, partners, leads, EOIs...",
           searchQuery: search.query,
           onSearchChange: search.setQuery,
           searchResults: search.results,
           onSearchSelect: search.onSelect,
           notificationCount: notifData?.unreadCount || 0,
           onNotificationsClick: () => router.push("/admin/notifications"),
-          profileName: session?.user?.name || "Admin",
-          profileRole: "Administrator",
-          onProfileClick: () => router.push("/admin/settings"),
+          profileName: session?.user?.name || (isFullAdmin ? "Admin" : "CP Manager"),
+          profileRole,
+          onProfileClick: () => router.push("/admin/account"),
           onQuickAction: () => router.push("/admin/projects"),
           quickActionLabel: "Add Project",
         }}

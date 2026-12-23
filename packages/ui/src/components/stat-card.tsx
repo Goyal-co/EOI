@@ -22,10 +22,23 @@ export function StatCard({ title, value, icon: Icon, growth, sparklineData, onCl
     <Card
       className={cn(
         "cursor-default p-3.5 hover:shadow-card sm:p-5",
-        onClick && "cursor-pointer transition-shadow hover:shadow-card-hover active:scale-[0.99]",
+        onClick && "cursor-pointer transition-shadow hover:shadow-card-hover active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30",
         className
       )}
       onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={onClick ? `${title}: ${value}` : undefined}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 sm:h-10 sm:w-10">

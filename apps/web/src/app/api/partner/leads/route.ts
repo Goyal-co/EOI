@@ -16,7 +16,8 @@ import {
 import { customerEmailOrClauses, optionalCustomerEmail, recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
 import { getLeadLockPolicy } from "@/lib/services/system-settings";
-import { requireCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
+import { isCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
+import { parseProjectUnitPreferences } from "@/lib/project-unit-preferences";
 import { resolveTeamMemberForLead } from "@/lib/services/team-members";
 import { getPartnerScope, leadScopeWhere } from "@/lib/partner-scope";
 import { deferWork } from "@/lib/defer";
@@ -394,7 +395,7 @@ async function postPartnerLead(req: Request) {
   const [project, access] = await Promise.all([
     prisma.project.findUnique({
       where: { id: parsed.data.projectId },
-      select: { eoiStatus: true, eoiFormFiller: true, name: true, location: true },
+      select: { eoiStatus: true, eoiFormFiller: true, name: true, location: true, unitPreferences: true },
     }),
     prisma.cPProjectAccess.findUnique({
       where: { cpId_projectId: { cpId, projectId: parsed.data.projectId } },
@@ -496,21 +497,11 @@ async function postPartnerLead(req: Request) {
   }
 
   const isRemap = Boolean(priorCpLead);
-  let sendConfirmation = submitAsCpEoi ? false : (parsed.data.sendConfirmation ?? false);
-  if (isRemap && project.eoiStatus !== "OPEN") {
-    sendConfirmation = false;
-  }
-
-  if (sendConfirmation) {
-    const flowError = await requireCpConfirmationFlowEnabled();
-    if (flowError) return flowError;
-    if (!email) {
-      return apiError("Add a customer email to send confirmation, or punch this lead without sending email.", 400);
-    }
-  }
+  // Notify the customer only when an email was provided. The lead itself is always punched.
+  const sendConfirmation = !submitAsCpEoi && Boolean(email) && (await isCpConfirmationFlowEnabled());
 
   if ((!isLeadOnly && sendConfirmation) || submitAsCpEoi) {
-    if (!(parsed.data.configuration || "").trim()) {
+    if (parseProjectUnitPreferences(project.unitPreferences).length > 0 && !(parsed.data.configuration || "").trim()) {
       return apiError("Select a unit preference before sending confirmation or submitting EOI documents.");
     }
     if (!scope.teamMemberId && !(parsed.data.teamMemberId || parsed.data.fosName || "").trim()) {
@@ -571,7 +562,7 @@ async function postPartnerLead(req: Request) {
           ? "DRAFT"
           : sendConfirmation
             ? "CONFIRMATION_PENDING"
-            : "DRAFT",
+            : "ACTIVE",
         confirmationStatus: sendConfirmation ? "PENDING" : null,
         confirmationSentAt: sendConfirmation ? new Date() : null,
         leadStatus: "LEAD_REGISTERED",
@@ -900,7 +891,7 @@ async function postPartnerLead(req: Request) {
           ? "LEAD_ONLY_PUNCHED"
           : sendConfirmation
             ? "LEAD_CREATED_WITH_CONFIRMATION"
-            : "LEAD_CREATED_DRAFT",
+            : "LEAD_PUNCHED",
         entityType: "Lead",
         entityId: leadSnapshot.id,
         metadata: { customerEmail: leadSnapshot.customerEmail, projectId: leadSnapshot.projectId, intentType },

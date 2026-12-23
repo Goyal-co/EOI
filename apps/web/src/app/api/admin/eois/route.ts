@@ -1,24 +1,21 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { adminEoiWhere } from "@/lib/admin-eoi-filters";
 
 export const GET = withApiRoute("admin.eois.get", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { searchParams } = new URL(req.url);
-  const status = searchParams.get("status");
-  const cpId = searchParams.get("cpId");
-  const projectId = searchParams.get("projectId");
-  const cheque = searchParams.get("cheque");
 
   const eois = await prisma.eOI.findMany({
-    where: {
-      ...(status ? { status: status as never } : {}),
-      ...(cpId ? { cpId } : {}),
-      ...(projectId ? { projectId } : {}),
-      ...(cheque === "uploaded" ? { chequeUploaded: true } : {}),
-      ...(cheque === "missing" ? { chequeUploaded: false, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } : {}),
-    },
+    where: adminEoiWhere({
+      status: searchParams.get("status"),
+      cpId: searchParams.get("cpId"),
+      projectId: searchParams.get("projectId"),
+      cheque: searchParams.get("cheque"),
+      q: searchParams.get("q"),
+    }),
     include: {
       lead: {
         select: {
@@ -48,5 +45,8 @@ export const GET = withApiRoute("admin.eois.get", async (req: Request) => {
     chequeUploaded: e.chequeUploaded,
     chequeNumber: e.chequeNumber,
     submittedAt: e.submittedAt,
+    createdAt: e.createdAt,
+    cpId: e.cpId,
+    projectId: e.projectId,
   })));
 });

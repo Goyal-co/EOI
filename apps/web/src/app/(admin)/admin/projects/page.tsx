@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import {
   DataTable, StatusBadge, Button, Modal, Input, Select, Textarea, useToast, PageHeader, FormField, FileUpload,
 } from "@goyal/ui";
 import type { UploadedFile } from "@goyal/ui";
-import { Plus, Pencil, Trash2, X, FolderOpen } from "lucide-react";
+import { Plus, Pencil, Trash2, X, FolderOpen, Search } from "lucide-react";
+import Link from "next/link";
 import { useAdminProjects } from "@/lib/hooks";
+import { useAdminRole } from "@/lib/use-admin-role";
 import {
   PROJECT_BANNER_HEIGHT,
   PROJECT_BANNER_WIDTH,
@@ -152,8 +155,29 @@ function clearDraft(key: string) {
 }
 
 export default function AdminProjectsPage() {
+  const { canDelete } = useAdminRole();
+  const searchParams = useSearchParams();
   const { data, isLoading } = useAdminProjects();
-  const projects = (data as Project[]) || [];
+  const allProjects = (data as Project[]) || [];
+  const [projectSearch, setProjectSearch] = useState(searchParams.get("q") || "");
+  const [eoiStatusFilter, setEoiStatusFilter] = useState(searchParams.get("eoiStatus") || "");
+  const projectQuery = projectSearch.trim().toLowerCase();
+  const projects = useMemo(() => {
+    return allProjects.filter((project) => {
+      if (eoiStatusFilter && project.eoiStatus !== eoiStatusFilter) return false;
+      if (!projectQuery) return true;
+      return [project.name, project.location, project.id, ...(project.tags || [])]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(projectQuery);
+    });
+  }, [allProjects, projectQuery, eoiStatusFilter]);
+
+  useEffect(() => {
+    setProjectSearch(searchParams.get("q") || "");
+    setEoiStatusFilter(searchParams.get("eoiStatus") || "");
+  }, [searchParams]);
   const qc = useQueryClient();
   const { addToast } = useToast();
 
@@ -254,6 +278,18 @@ export default function AdminProjectsPage() {
       setEditOpen(false);
     }
   };
+
+  const openedProjectId = useRef<string | null>(null);
+  useEffect(() => {
+    const id = searchParams.get("id");
+    if (!id || openedProjectId.current === id) return;
+    const match = allProjects.find((project) => project.id === id);
+    if (!match) return;
+    openedProjectId.current = id;
+    void openEdit(match);
+    // Open a deep-linked project once the list is available.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, allProjects]);
 
   const openAssets = async (project: Project) => {
     setSelected(project);
@@ -649,7 +685,7 @@ export default function AdminProjectsPage() {
           {form.tags.map((tag) => (
             <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-xs">
               {tag}
-              <button type="button" onClick={() => setForm({ ...form, tags: form.tags.filter((x) => x !== tag) })}>
+              <button type="button" aria-label={`Remove tag ${tag}`} onClick={() => setForm({ ...form, tags: form.tags.filter((x) => x !== tag) })}>
                 <X className="h-3 w-3" />
               </button>
             </span>
@@ -694,7 +730,7 @@ export default function AdminProjectsPage() {
           {form.amenities.map((a) => (
             <span key={a} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs">
               {a}
-              <button type="button" onClick={() => setForm({ ...form, amenities: form.amenities.filter((x) => x !== a) })}>
+              <button type="button" aria-label={`Remove amenity ${a}`} onClick={() => setForm({ ...form, amenities: form.amenities.filter((x) => x !== a) })}>
                 <X className="h-3 w-3" />
               </button>
             </span>
@@ -745,7 +781,7 @@ export default function AdminProjectsPage() {
           {form.eoiRule.requiredDocuments.map((d) => (
             <span key={d} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs">
               {CUSTOMER_DOCUMENT_LABELS[d as keyof typeof CUSTOMER_DOCUMENT_LABELS] || d}
-              <button type="button" onClick={() => setForm({
+              <button type="button" aria-label={`Remove required document ${d}`} onClick={() => setForm({
                 ...form,
                 eoiRule: { ...form.eoiRule, requiredDocuments: form.eoiRule.requiredDocuments.filter((x) => x !== d) },
               })}>
@@ -781,6 +817,7 @@ export default function AdminProjectsPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label={`Remove unit ${index + 1}`}
                 onClick={() =>
                   setForm({
                     ...form,
@@ -836,6 +873,7 @@ export default function AdminProjectsPage() {
                   {range}
                   <button
                     type="button"
+                    aria-label={`Remove budget range ${range}`}
                     onClick={() => {
                       const next = [...form.unitPreferences];
                       next[index] = {
@@ -874,6 +912,7 @@ export default function AdminProjectsPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label={`Remove FAQ ${index + 1}`}
                 onClick={() => setForm({ ...form, faqs: form.faqs.filter((_, i) => i !== index) })}
               >
                 <X className="h-4 w-4" />
@@ -970,25 +1009,83 @@ export default function AdminProjectsPage() {
             header: "Form by",
             render: (row) => (row.eoiFormFiller === "CP" ? "Channel Partner" : "Customer"),
           },
-          { key: "eoiCount", header: "EOIs" },
+          {
+            key: "eoiCount",
+            header: "EOIs",
+            render: (row) => (
+              <Link
+                href={`/admin/eois?projectId=${encodeURIComponent((row as Project).id)}`}
+                className="font-medium text-blue-600 hover:underline"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {String(row.eoiCount ?? 0)}
+              </Link>
+            ),
+          },
           { key: "activeCPs", header: "Active CPs" },
-          { key: "closures", header: "Closures" },
+          { key: "closures", header: "Approved EOIs" },
         ]}
         data={projects}
         loading={isLoading}
-        emptyTitle="No projects yet"
-        emptyDescription="Create your first project to start accepting EOIs."
+        emptyTitle={projectQuery || eoiStatusFilter ? "No matching projects" : "No projects yet"}
+        emptyDescription={projectQuery || eoiStatusFilter ? "Try a different search or EOI status." : "Create your first project to start accepting EOIs."}
+        filters={
+          <>
+            <div className="relative w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={projectSearch}
+                onChange={(event) => setProjectSearch(event.target.value)}
+                placeholder="Search project, location, tag"
+                className="pl-9"
+                aria-label="Search projects"
+              />
+            </div>
+            <Select
+              label=""
+              aria-label="Filter by project EOI status"
+              value={eoiStatusFilter}
+              onChange={(event) => setEoiStatusFilter(event.target.value)}
+              options={[
+                { value: "", label: "All EOI statuses" },
+                { value: "OPEN", label: "EOI open" },
+                { value: "CLOSED", label: "EOI closed" },
+              ]}
+              className="w-44"
+            />
+          </>
+        }
         actions={(row) => (
           <div className="flex gap-2 justify-end">
-            <Button variant="ghost" size="sm" onClick={() => openAssets(row as Project)} title="Manage Assets">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => openAssets(row as Project)}
+              title="Manage assets"
+              aria-label={`Manage assets for ${(row as Project).name}`}
+            >
               <FolderOpen className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => openEdit(row as Project)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => openEdit(row as Project)}
+              title="Edit project"
+              aria-label={`Edit ${(row as Project).name}`}
+            >
               <Pencil className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => openDelete(row as Project)}>
-              <Trash2 className="h-4 w-4 text-red-500" />
-            </Button>
+            {canDelete && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => openDelete(row as Project)}
+                title="Delete project"
+                aria-label={`Delete ${(row as Project).name}`}
+              >
+                <Trash2 className="h-4 w-4 text-red-500" />
+              </Button>
+            )}
           </div>
         )}
       />
@@ -1059,9 +1156,17 @@ export default function AdminProjectsPage() {
                     <p className="font-medium">{asset.fileName}</p>
                     <p className="text-xs text-muted-foreground">{asset.type}</p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => handleAssetDelete(asset.id)}>
-                    <Trash2 className="h-4 w-4 text-red-500" />
-                  </Button>
+                  {canDelete && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleAssetDelete(asset.id)}
+                      title="Delete asset"
+                      aria-label={`Delete ${asset.fileName}`}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-500" />
+                    </Button>
+                  )}
                 </div>
               ))
             )}

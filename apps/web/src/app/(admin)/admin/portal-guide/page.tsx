@@ -16,6 +16,7 @@ import {
 } from "@goyal/ui";
 import { BookOpen, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { uploadViaPresign } from "@/lib/uploads/client-upload";
+import { useAdminRole } from "@/lib/use-admin-role";
 
 interface GuideVideo {
   id: string;
@@ -44,6 +45,7 @@ const emptyForm = {
 };
 
 export default function AdminPortalGuidePage() {
+  const { canDelete } = useAdminRole();
   const { addToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<GuideVideo[]>([]);
@@ -281,9 +283,11 @@ export default function AdminPortalGuidePage() {
                     <Pencil className="mr-1 h-3.5 w-3.5" />
                     Edit
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => void remove(r)}>
-                    <Trash2 className="h-3.5 w-3.5 text-error" />
-                  </Button>
+                  {canDelete && (
+                    <Button variant="outline" size="sm" onClick={() => void remove(r)} title="Delete guide video" aria-label="Delete guide video">
+                      <Trash2 className="h-3.5 w-3.5 text-error" />
+                    </Button>
+                  )}
                 </div>
               ),
             },

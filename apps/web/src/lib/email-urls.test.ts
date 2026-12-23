@@ -3,6 +3,7 @@ import {
   canonicalizeEmailUrl,
   getAdminLeadsUrl,
   getAdminLoginUrl,
+  getAdminResetPasswordUrl,
   getCustomerConfirmUrl,
   getCustomerEoiUrl,
   getCustomerLoginUrl,
@@ -134,6 +135,9 @@ describe("password reset email URLs", () => {
     );
     expect(getCustomerResetPasswordUrl("xyz789")).toBe(
       "https://customer.partnergoyalco.com/customer/reset-password/xyz789",
+    );
+    expect(getAdminResetPasswordUrl("staff123")).toBe(
+      "https://admin.partnergoyalco.com/reset-password/staff123",
     );
   });
 

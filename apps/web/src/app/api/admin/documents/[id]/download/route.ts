@@ -1,10 +1,10 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { DocumentService } from "@/lib/services/document";
 import { streamInlineFile, wantsInlinePreview } from "@/lib/files/stream-download";
 
 export const GET = withApiRoute("admin.documents.id.download.get", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;

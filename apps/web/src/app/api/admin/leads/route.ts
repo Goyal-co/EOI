@@ -1,8 +1,8 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 
 export const GET = withApiRoute("admin.leads.get", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { searchParams } = new URL(req.url);

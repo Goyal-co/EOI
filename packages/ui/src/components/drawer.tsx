@@ -26,11 +26,84 @@ export function Drawer({
   side = "right",
   className,
 }: DrawerProps) {
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
   React.useEffect(() => {
     if (open) document.body.style.overflow = "hidden";
     else document.body.style.overflow = "";
     return () => {
       document.body.style.overflow = "";
+    };
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusPanel = () => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus();
+    };
+    focusPanel();
+    const frame = window.requestAnimationFrame(focusPanel);
+    const timer = window.setInterval(() => {
+      if (!panelRef.current) return;
+      focusPanel();
+      window.clearInterval(timer);
+    }, 30);
+    const stop = window.setTimeout(() => window.clearInterval(timer), 1000);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+        const top = dialogs[dialogs.length - 1];
+        if (top && top !== panel && !panel.contains(top)) return;
+        const focusable = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          panel.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (!panel.contains(active) || active === panel) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const panel = panelRef.current;
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+      const top = dialogs[dialogs.length - 1];
+      if (top && panel && top !== panel && !panel.contains(top)) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('[role="listbox"], [data-state="open"][role="menu"]')) return;
+      event.preventDefault();
+      onCloseRef.current();
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearInterval(timer);
+      window.clearTimeout(stop);
+      document.removeEventListener("keydown", onKeyDown);
+      previous?.focus();
     };
   }, [open]);
 
@@ -45,9 +118,11 @@ export function Drawer({
           aria-hidden="true"
         />
         <div
+          ref={panelRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
-          aria-label={title}
+          aria-label={title || "Details"}
           className={cn(
             "absolute inset-y-0 flex w-full max-w-full flex-col bg-surface shadow-modal outline-none sm:max-w-lg",
             "pb-[env(safe-area-inset-bottom)]",

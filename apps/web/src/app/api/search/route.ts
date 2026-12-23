@@ -20,35 +20,84 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
   const role = session!.user.role as UserRole;
   const results: SearchResult[] = [];
 
-  if (role === "ADMIN") {
-    const [projects, cps, leads, eois] = await Promise.all([
+  if (role === "ADMIN" || role === "CP_MANAGER") {
+    const phone = q.replace(/\D/g, "");
+    const [projects, cps, identities, eois] = await Promise.all([
       prisma.project.findMany({
         where: { OR: [{ name: { contains: q, mode: "insensitive" } }, { location: { contains: q, mode: "insensitive" } }] },
         take: 5,
         select: { id: true, name: true },
       }),
       prisma.channelPartner.findMany({
-        where: { OR: [{ user: { name: { contains: q, mode: "insensitive" } } }, { user: { email: { contains: q, mode: "insensitive" } } }] },
+        where: {
+          OR: [
+            { user: { name: { contains: q, mode: "insensitive" } } },
+            { user: { email: { contains: q, mode: "insensitive" } } },
+            { companyName: { contains: q, mode: "insensitive" } },
+            { reraNumber: { contains: q, mode: "insensitive" } },
+            { mobile: { contains: q } },
+          ],
+        },
         take: 5,
         include: { user: { select: { name: true } } },
       }),
-      prisma.lead.findMany({
-        where: { OR: [{ customerName: { contains: q, mode: "insensitive" } }, { customerEmail: { contains: q, mode: "insensitive" } }] },
+      prisma.leadIdentity.findMany({
+        where: {
+          OR: [
+            { id: q },
+            { leadId: { contains: q, mode: "insensitive" } },
+            { primaryEmail: { contains: q, mode: "insensitive" } },
+            ...(phone.length >= 4 ? [{ primaryPhone: { contains: phone } }] : []),
+            {
+              leads: {
+                some: {
+                  OR: [
+                    { id: q },
+                    { customerName: { contains: q, mode: "insensitive" } },
+                    { customerEmail: { contains: q, mode: "insensitive" } },
+                    ...(phone.length >= 4 ? [{ customerMobile: { contains: phone } }] : []),
+                  ],
+                },
+              },
+            },
+          ],
+        },
         take: 5,
-        select: { id: true, customerName: true },
+        include: {
+          leads: {
+            take: 1,
+            orderBy: { createdAt: "desc" },
+            select: { customerName: true },
+          },
+        },
       }),
       prisma.eOI.findMany({
-        where: { OR: [{ referenceNumber: { contains: q, mode: "insensitive" } }, { lead: { customerName: { contains: q, mode: "insensitive" } } }] },
+        where: {
+          OR: [
+            { id: q },
+            { referenceNumber: { contains: q, mode: "insensitive" } },
+            { lead: { customerName: { contains: q, mode: "insensitive" } } },
+            { lead: { customerEmail: { contains: q, mode: "insensitive" } } },
+            ...(phone.length >= 4 ? [{ lead: { customerMobile: { contains: phone } } }] : []),
+          ],
+        },
         take: 5,
         include: { lead: { select: { customerName: true } } },
       }),
     ]);
 
     results.push(
-      ...projects.map((p) => ({ type: "project", id: p.id, label: p.name, href: "/admin/projects" })),
-      ...cps.map((c) => ({ type: "cp", id: c.id, label: c.user.name || "CP", href: "/admin/channel-partners" })),
-      ...leads.map((l) => ({ type: "lead", id: l.id, label: l.customerName, href: "/admin/leads" })),
-      ...eois.map((e) => ({ type: "eoi", id: e.id, label: e.referenceNumber || e.lead.customerName, href: "/admin/eois" })),
+      ...projects.map((p) => ({ type: "project", id: p.id, label: p.name, href: `/admin/projects?q=${encodeURIComponent(p.name)}` })),
+      ...cps.map((c) => ({ type: "cp", id: c.id, label: c.user.name || "CP", href: `/admin/channel-partners?id=${encodeURIComponent(c.id)}` })),
+      ...identities.map((identity) => ({
+        type: "lead",
+        id: identity.id,
+        label: identity.leads[0]?.customerName
+          ? `${identity.leads[0].customerName} · ${identity.leadId}`
+          : identity.leadId,
+        href: `/admin/leads?q=${encodeURIComponent(identity.leadId)}`,
+      })),
+      ...eois.map((e) => ({ type: "eoi", id: e.id, label: e.referenceNumber || e.lead.customerName, href: `/admin/eois?id=${encodeURIComponent(e.id)}` })),
     );
   }
 
@@ -63,7 +112,12 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
       prisma.lead.findMany({
         where: {
           cpId,
-          OR: [{ customerName: { contains: q, mode: "insensitive" } }, { customerEmail: { contains: q, mode: "insensitive" } }],
+          OR: [
+            { customerName: { contains: q, mode: "insensitive" } },
+            { customerEmail: { contains: q, mode: "insensitive" } },
+            { customerMobile: { contains: q } },
+            { leadId: { contains: q, mode: "insensitive" } },
+          ],
         },
         take: 5,
         select: { id: true, customerName: true },

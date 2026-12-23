@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
 import { portalGuideVideoUpdateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 function parseDurationSec(label?: string | null, explicit?: number | null) {
   if (typeof explicit === "number" && Number.isFinite(explicit)) return explicit;
@@ -14,7 +15,7 @@ export const GET = withApiRoute("admin.portalGuide.get", async (
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -27,7 +28,7 @@ export const PATCH = withApiRoute("admin.portalGuide.update", async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -77,14 +78,23 @@ export const PATCH = withApiRoute("admin.portalGuide.update", async (
     });
   });
 
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PORTAL_GUIDE_UPDATED",
+    entityType: "PortalGuideVideo",
+    entityId: row.id,
+    metadata: { title: row.title },
+    ipAddress: getIpFromRequest(req),
+  });
+
   return apiResponse(row);
 });
 
 export const DELETE = withApiRoute("admin.portalGuide.delete", async (
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(["ADMIN"]);
   if (error) return error;
   const { id } = await params;
 
@@ -92,5 +102,13 @@ export const DELETE = withApiRoute("admin.portalGuide.delete", async (
   if (!existing) return apiError("Video not found", 404);
 
   await prisma.portalGuideVideo.delete({ where: { id } });
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PORTAL_GUIDE_DELETED",
+    entityType: "PortalGuideVideo",
+    entityId: id,
+    metadata: { title: existing.title },
+    ipAddress: getIpFromRequest(req),
+  });
   return apiResponse({ ok: true });
 });

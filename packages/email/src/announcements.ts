@@ -35,7 +35,7 @@ async function resolveTargetUsers(
       });
     case "ADMINS":
       return prisma.user.findMany({
-        where: { role: "ADMIN", status: "ACTIVE" },
+        where: { role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
         select: { id: true, email: true, role: true },
       });
     case "CHANNEL_PARTNERS": {

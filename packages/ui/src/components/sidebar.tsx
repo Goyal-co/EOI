@@ -28,6 +28,7 @@ export interface SidebarProps {
   };
   onLogout?: () => void;
   onSettingsClick?: () => void;
+  settingsLabel?: string;
   className?: string;
   mobileOpen?: boolean;
   onMobileClose?: () => void;
@@ -43,6 +44,7 @@ function SidebarInner({
   profile,
   onLogout,
   onSettingsClick,
+  settingsLabel = "Settings",
   onNavigate,
   showClose,
   onClose,
@@ -149,14 +151,14 @@ function SidebarInner({
             <button
               type="button"
               onClick={onSettingsClick}
-              aria-label="Settings"
+              aria-label={settingsLabel}
               className={cn(
                 "mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-blue-50 hover:text-foreground",
                 collapsed && "justify-center"
               )}
             >
               <Settings className="h-4 w-4 shrink-0" />
-              {!collapsed && "Settings"}
+              {!collapsed && settingsLabel}
             </button>
           )}
           {onLogout && (

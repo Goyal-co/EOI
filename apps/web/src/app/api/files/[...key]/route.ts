@@ -43,7 +43,7 @@ function canReadKey(
   const role = session?.user?.role;
   const userId = session?.user?.id;
   if (!role || !userId) return false;
-  if (role === "ADMIN") return true;
+  if (role === "ADMIN" || role === "CP_MANAGER") return true;
   const roleFolder = role.toLowerCase();
   const prefix = getS3Prefix();
   return (

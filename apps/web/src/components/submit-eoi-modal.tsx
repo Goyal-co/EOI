@@ -162,19 +162,28 @@ export function SubmitEOIModal({
   useEffect(() => {
     if (!open || isCpFilled) return;
     setConfirmationFlowEnabled(null);
-    fetch("/api/partner/settings")
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    fetch("/api/partner/settings", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("settings"))))
       .then((data) => {
         setConfirmationFlowEnabled(data.permissions?.cpConfirmationFlowEnabled !== false);
       })
       .catch(() => {
         setConfirmationFlowEnabled(true);
-        addToast({
-          type: "warning",
-          title: "Could not load confirmation settings",
-          message: "EOI submit will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
-        });
-      });
+        if (!controller.signal.aborted) {
+          addToast({
+            type: "warning",
+            title: "Could not load confirmation settings",
+            message: "EOI submit will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
+          });
+        }
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, isCpFilled, addToast]);
 
   useEffect(() => {
@@ -355,7 +364,8 @@ export function SubmitEOIModal({
     });
   };
 
-  const handleSubmit = async (sendConfirmation: boolean) => {
+  const handleSubmit = async () => {
+    const sendConfirmation = !isCpFilled && confirmationFlowEnabled === true && Boolean(form.email.trim());
     if (!validateStep0()) {
       setStep(0);
       setAttemptedContinue(true);
@@ -469,15 +479,17 @@ export function SubmitEOIModal({
         });
       } else {
         addToast({
-          type: data.sentConfirmation ? "success" : "warning",
+          type: sendConfirmation && !data.sentConfirmation ? "warning" : "success",
           title: sendConfirmation
             ? data.sentConfirmation
               ? "Confirmation sent"
-              : "Lead saved — email not sent"
-            : "Customer saved",
+              : "Lead punched — email not sent"
+            : "Lead punched",
           message: data.sentConfirmation
             ? "Customer will receive a confirmation email to accept interest."
-            : partnerConfirmationEmailFailure(data.emailError, data.emailMocked),
+            : sendConfirmation
+              ? partnerConfirmationEmailFailure(data.emailError, data.emailMocked)
+              : "The lead was punched without emailing the customer.",
         });
       }
     } catch (err) {
@@ -711,7 +723,7 @@ export function SubmitEOIModal({
                 <div className="flex justify-between"><span className="text-muted-foreground">Project</span><span className="font-medium">{activeProjectName}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Customer</span><span className="font-medium">{form.customerName}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Mobile</span><span className="font-medium">{form.mobile}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Email</span><span className="font-medium">{form.email}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Email</span><span className="font-medium">{form.email.trim() || "Not provided"}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">FOS Name</span><span className="font-medium">{form.fosName}</span></div>
                 {form.configuration && <div className="flex justify-between"><span className="text-muted-foreground">Unit Preference</span><span className="font-medium">{form.configuration}</span></div>}
                 {form.budget && <div className="flex justify-between"><span className="text-muted-foreground">Budget</span><span className="font-medium">{form.budget}</span></div>}
@@ -726,7 +738,9 @@ export function SubmitEOIModal({
                 {isCpFilled
                   ? "Submit for admin review. You will be notified if corrections are needed."
                   : confirmationFlowEnabled === true
-                    ? "Save as draft without emailing the customer, or send a confirmation email now. Phone and email stay protected for 15 days after punch."
+                    ? (form.email.trim()
+                      ? "Submit this EOI and send a confirmation email to the customer. Phone and email stay protected for 15 days after punch."
+                      : "Submit this EOI without email. No confirmation email will be sent. Phone stays protected for 15 days after punch.")
                     : confirmationFlowEnabled === false
                       ? "Submit this EOI to save the customer. Phone and email stay protected for 15 days after punch."
                       : "Loading portal permissions…"}
@@ -747,7 +761,7 @@ export function SubmitEOIModal({
                       setStep(1);
                       return;
                     }
-                    void handleSubmit(false);
+                    void handleSubmit();
                   }}
                 >
                   Submit EOI
@@ -756,17 +770,12 @@ export function SubmitEOIModal({
                 <Button variant="gold" disabled>
                   Loading…
                 </Button>
-              ) : confirmationFlowEnabled ? (
-                <>
-                  <Button variant="outline" loading={loading} onClick={() => handleSubmit(false)}>
-                    Save as Draft
-                  </Button>
-                  <Button variant="gold" loading={loading} onClick={() => handleSubmit(true)}>
-                    Send Confirmation
-                  </Button>
-                </>
+              ) : confirmationFlowEnabled && form.email.trim() ? (
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit()}>
+                  Submit EOI &amp; Send Confirmation
+                </Button>
               ) : (
-                <Button variant="gold" loading={loading} onClick={() => handleSubmit(false)}>
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit()}>
                   Submit EOI
                 </Button>
               )}
@@ -785,19 +794,17 @@ export function SubmitEOIModal({
               {cpEoiSubmitted
                 ? "EOI Submitted for Review"
                 : sentConfirmation
-                  ? "Confirmation Sent"
-                  : "Customer Saved"}
+                  ? "Lead Punched — Confirmation Sent"
+                  : "Lead Punched"}
             </h3>
             <p className="text-sm text-muted-foreground mt-2">
               {cpEoiSubmitted
                 ? "Admin will review the EOI document and cancelled cheque. Track status under My EOIs."
                 : sentConfirmation
-                  ? "A confirmation email has been sent to the customer. They must accept before proceeding with the EOI."
+                  ? "The lead was punched. A confirmation email has been sent to the customer. They must accept before proceeding with the EOI."
                   : emailWarning
-                    ? "The customer was saved but the confirmation email could not be delivered."
-                    : confirmationFlowEnabled === true
-                      ? "The customer has been saved. You can send a confirmation email later from the leads page."
-                      : "The EOI has been submitted successfully."}
+                    ? "The lead was punched but the confirmation email could not be delivered."
+                    : "The lead was punched successfully."}
             </p>
             {createdLeadId && (
               <div className="mt-4 rounded-lg border border-border bg-blue-50/60 p-3">

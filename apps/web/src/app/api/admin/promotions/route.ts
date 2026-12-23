@@ -4,8 +4,9 @@ import {
   PARTNER_PROMO_WIDTH,
   partnerPromotionCreateSchema,
 } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { DocumentService } from "@/lib/services/document";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { imageSize } from "image-size";
 
 const MAX_VALIDATION_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -24,7 +25,7 @@ async function readActualImageDimensions(fileUrl: string) {
 }
 
 export const GET = withApiRoute("admin.promotions.list", async () => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const rows = await prisma.partnerPromotion.findMany({
@@ -34,7 +35,7 @@ export const GET = withApiRoute("admin.promotions.list", async () => {
 });
 
 export const POST = withApiRoute("admin.promotions.create", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const body = await req.json().catch(() => null);
@@ -78,6 +79,15 @@ export const POST = withApiRoute("admin.promotions.create", async (req: Request)
       startsAt: data.startsAt ? new Date(data.startsAt) : null,
       endsAt: data.endsAt ? new Date(data.endsAt) : null,
     },
+  });
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROMOTION_CREATED",
+    entityType: "PartnerPromotion",
+    entityId: row.id,
+    metadata: { title: row.title, active: row.active },
+    ipAddress: getIpFromRequest(req),
   });
 
   return apiResponse(row, 201);

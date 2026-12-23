@@ -21,6 +21,8 @@ export const POST = withApiRoute("auth.reset-password.post", async (req: Request
     record.user.role !== "CHANNEL_PARTNER"
     && record.user.role !== "CP_TEAM_MEMBER"
     && record.user.role !== "CUSTOMER"
+    && record.user.role !== "ADMIN"
+    && record.user.role !== "CP_MANAGER"
   ) {
     return apiError("Invalid reset token", 400);
   }

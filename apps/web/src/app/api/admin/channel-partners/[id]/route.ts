@@ -1,22 +1,26 @@
 import { prisma } from "@goyal/db";
 import { cpStatusUpdateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { getPartnerLoginUrl, NotificationService } from "@goyal/email";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { DocumentService } from "@/lib/services/document";
+import { decryptPII, maskPAN } from "@/lib/crypto/pii";
 export const GET = withApiRoute("admin.channel-partners.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
   const cp = await prisma.channelPartner.findUnique({
     where: { id },
     include: {
-      user: true,
+      user: { select: { id: true, name: true, email: true, status: true } },
       documents: true,
-      projectAccess: { include: { project: true } },
-      leads: { include: { project: true, eoi: true } },
-      eois: { include: { project: true } },
+      projectAccess: { include: { project: { select: { id: true, name: true } } } },
+      leads: { select: { id: true } },
+      eois: {
+        where: { status: { not: "PENDING_SUBMISSION" } },
+        select: { id: true, status: true, project: { select: { name: true } } },
+      },
     },
   });
   if (!cp) return apiError("Channel Partner not found", 404);
@@ -44,8 +48,12 @@ export const GET = withApiRoute("admin.channel-partners.get", async (_req: Reque
     }),
   );
 
+  const { leads: _leads, eois: _eois, ...profile } = cp;
+  const panNumber = profile.panNumber ? maskPAN(decryptPII(profile.panNumber)) : profile.panNumber;
+
   return apiResponse({
-    ...cp,
+    ...profile,
+    panNumber,
     documents,
     teamMembers: teamWithPerformance,
     performance: {
@@ -63,7 +71,7 @@ export const GET = withApiRoute("admin.channel-partners.get", async (_req: Reque
 });
 
 export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -113,7 +121,7 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
     });
 
     const updated = await prisma.channelPartner.findUnique({ where: { id } });
-    return apiResponse(updated);
+    return apiResponse(updated ? { ...updated, panNumber: updated.panNumber ? maskPAN(decryptPII(updated.panNumber)) : updated.panNumber } : updated);
   }
 
   if (!status) {
@@ -128,6 +136,13 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
         blockReason: status === "BLOCKED" ? blockReason : status === "APPROVED" ? null : undefined,
       },
     });
+
+    if (status === "BLOCKED") {
+      await tx.user.update({
+        where: { id: cp.userId },
+        data: { status: "INACTIVE" },
+      });
+    }
 
     if (status === "APPROVED") {
       await tx.user.update({
@@ -170,7 +185,10 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
     });
   }
 
-  return apiResponse(updated);
+  return apiResponse({
+    ...updated,
+    panNumber: updated.panNumber ? maskPAN(decryptPII(updated.panNumber)) : updated.panNumber,
+  });
 });
 
 export const DELETE = withApiRoute("admin.channel-partners.delete", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {

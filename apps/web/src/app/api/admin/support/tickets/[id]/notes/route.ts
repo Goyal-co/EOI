@@ -1,11 +1,11 @@
 import { prisma } from "@goyal/db";
 import { supportNoteCreateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { sanitizeSupportPreview } from "@/lib/services/support";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 export const POST = withApiRoute("admin.support.tickets.notes.create", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;

@@ -64,12 +64,24 @@ const statConfig = [
   { key: "chequeMissing" as const, title: "Cheque Missing", icon: AlertCircle },
   { key: "approvedEOIs" as const, title: "Approved EOIs", icon: CheckCircle },
   { key: "rejectedEOIs" as const, title: "Rejected EOIs", icon: XCircle },
-  { key: "closures" as const, title: "Closures", icon: TrendingUp },
+  { key: "closures" as const, title: "Bookings", icon: TrendingUp },
 ];
 
 function getStatRoute(key: string): string {
-  if (key === "totalCPs" || key === "pendingCPs") return "/admin/channel-partners";
-  if (key.startsWith("leadOnly") || key === "totalLeads" || key === "confirmationPending") return "/admin/leads";
+  if (key === "totalCPs") return "/admin/channel-partners";
+  if (key === "pendingCPs") return "/admin/channel-partners?tab=pending";
+  if (key === "totalLeads") return "/admin/leads";
+  if (key === "leadOnlyTotal") return "/admin/leads?intent=LEAD_ONLY";
+  if (key === "leadOnlyPending") return "/admin/leads?intent=LEAD_ONLY&journey=CONFIRMATION_PENDING";
+  if (key === "leadOnlyConfirmed") return "/admin/leads?intent=LEAD_ONLY&journey=LEAD_CONFIRMED";
+  if (key === "confirmationPending") return "/admin/leads?journey=CONFIRMATION_PENDING";
+  if (key === "draftEOIs") return "/admin/eois?status=DRAFT";
+  if (key === "totalEOIs") return "/admin/eois";
+  if (key === "chequeUploaded") return "/admin/eois?cheque=uploaded";
+  if (key === "chequeMissing") return "/admin/eois?cheque=missing";
+  if (key === "approvedEOIs") return "/admin/eois?status=APPROVED";
+  if (key === "rejectedEOIs") return "/admin/eois?status=REJECTED";
+  if (key === "closures") return "/admin/leads?journey=BOOKED";
   return "/admin/approvals";
 }
 
@@ -124,27 +136,59 @@ export default function AdminDashboardPage() {
                 {overview.pendingApprovals} Pending Approval{overview.pendingApprovals === 1 ? "" : "s"}
               </button>
             ) : null}
+            {overview.stats.pendingCPs.value > 0 ? (
+              <button
+                type="button"
+                onClick={() => router.push("/admin/channel-partners?tab=pending")}
+                className="flex items-center gap-2 rounded-lg bg-navy/5 px-4 py-2 text-sm font-medium text-navy hover:bg-navy/10 transition-colors"
+              >
+                <Users className="h-4 w-4" />
+                {overview.stats.pendingCPs.value} Pending CP{overview.stats.pendingCPs.value === 1 ? "" : "s"}
+              </button>
+            ) : null}
           </div>
         }
       />
 
-      <button
-        type="button"
-        onClick={() => router.push("/admin/portal-guide")}
-        className="flex w-full items-start gap-4 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 to-white p-4 text-left shadow-sm transition hover:border-blue-200 hover:shadow-md"
-      >
-        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-          <BookOpen className="h-5 w-5" />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold text-navy">
-            Portal Guide — upload partner videos
-          </span>
-          <span className="mt-0.5 block text-xs text-muted">
-            Add a featured walkthrough and short quick-guide videos for the Channel Partner Portal.
-          </span>
-        </span>
-      </button>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {[
+          {
+            title: "Pending partner approvals",
+            value: overview.stats.pendingCPs.value,
+            href: "/admin/channel-partners?tab=pending",
+            hint: "Review registrations waiting for access",
+          },
+          {
+            title: "EOIs waiting review",
+            value: overview.pendingApprovals,
+            href: "/admin/approvals",
+            hint: "Approve, reject, or request a correction",
+          },
+          {
+            title: "Cheque missing",
+            value: overview.stats.chequeMissing.value,
+            href: "/admin/eois?cheque=missing",
+            hint: "EOIs waiting review without a cheque upload",
+          },
+          {
+            title: "Draft EOIs",
+            value: overview.stats.draftEOIs.value,
+            href: "/admin/eois?status=DRAFT",
+            hint: "Forms started but not submitted",
+          },
+        ].map((item) => (
+          <button
+            key={item.title}
+            type="button"
+            onClick={() => router.push(item.href)}
+            className="rounded-xl border border-border bg-white p-4 text-left shadow-sm transition hover:border-navy/20 hover:shadow-md"
+          >
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.title}</p>
+            <p className="mt-2 text-2xl font-semibold text-foreground">{item.value}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{item.hint}</p>
+          </button>
+        ))}
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {statConfig.map(({ key, title, icon: Icon }) => (
@@ -178,7 +222,7 @@ export default function AdminDashboardPage() {
                 eoiLeadCount={project.eoiLeadCount}
                 totalClosures={project.totalClosures}
                 conversionRate={project.conversionRate}
-                onViewDetails={() => router.push("/admin/projects")}
+                onViewDetails={() => router.push(`/admin/projects?id=${encodeURIComponent(project.id)}`)}
               />
             ))}
           </div>

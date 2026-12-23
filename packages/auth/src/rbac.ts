@@ -3,13 +3,14 @@ import { getPortalHomeHrefForHost, portalKindForRole } from "./portals";
 
 export const PORTAL_ROUTES: Record<UserRole, string> = {
   ADMIN: "/admin",
+  CP_MANAGER: "/admin",
   CHANNEL_PARTNER: "/partner",
   CP_TEAM_MEMBER: "/partner",
   CUSTOMER: "/customer",
 };
 
 export const ROLE_ROUTE_PREFIXES: Record<string, UserRole[]> = {
-  "/admin": ["ADMIN"],
+  "/admin": ["ADMIN", "CP_MANAGER"],
   "/partner": ["CHANNEL_PARTNER", "CP_TEAM_MEMBER"],
   "/customer": ["CUSTOMER"],
 };
@@ -37,6 +38,8 @@ export function isPublicRoute(pathname: string): boolean {
   const publicPaths = [
     "/",
     "/login",
+    "/forgot-password",
+    "/reset-password",
     "/partner/login",
     "/partner/register",
     "/partner/forgot-password",
@@ -57,6 +60,7 @@ export function isPublicRoute(pathname: string): boolean {
     "/api/auth/reset-password",
     "/api/public/support-email",
     "/partner/reset-password",
+    "/reset-password",
     "/partner/pending-approval",
     "/auth/error",
   ];

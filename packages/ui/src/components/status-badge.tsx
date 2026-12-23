@@ -2,6 +2,7 @@ import { Badge } from "./badge";
 
 const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "gold" | "success" | "warning" | "error" | "outline" }> = {
   ACTIVE: { label: "Active", variant: "outline" },
+  PUNCHED: { label: "Punched", variant: "success" },
   CONFIRMATION_PENDING: { label: "Confirmation Pending", variant: "warning" },
   DRAFT: { label: "Draft", variant: "outline" },
   SUBMITTED: { label: "Submitted", variant: "default" },
@@ -27,6 +28,15 @@ const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "gold"
   LEAD_CONFIRMED: { label: "Lead Confirmed", variant: "success" },
   EOI: { label: "EOI", variant: "default" },
   LEAD_ONLY: { label: "Lead", variant: "gold" },
+  CHEQUE_UPLOADED: { label: "Uploaded", variant: "success" },
+  CHEQUE_MISSING: { label: "Missing", variant: "warning" },
+  CHEQUE_NOT_REQUIRED: { label: "Not uploaded", variant: "outline" },
+  APPROVE: { label: "Approved", variant: "success" },
+  REJECT: { label: "Rejected", variant: "error" },
+  REQUEST_CORRECTION: { label: "Correction requested", variant: "warning" },
+  INACTIVE: { label: "Inactive", variant: "outline" },
+  PUBLISHED: { label: "Published", variant: "success" },
+  ARCHIVED: { label: "Archived", variant: "outline" },
 };
 
 export function StatusBadge({ status }: { status: string }) {

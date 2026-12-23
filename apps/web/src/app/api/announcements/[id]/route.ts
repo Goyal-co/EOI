@@ -26,7 +26,7 @@ export const GET = withApiRoute("announcements.get", async (_req: Request, { par
   const delivered = await prisma.eoiAnnouncementDelivery.findFirst({
     where: { announcementId: id, userId: session!.user.id },
   });
-  if (!received && !delivered && session!.user.role !== "ADMIN") {
+  if (!received && !delivered && session!.user.role !== "ADMIN" && session!.user.role !== "CP_MANAGER") {
     return apiError("Forbidden", 403);
   }
 

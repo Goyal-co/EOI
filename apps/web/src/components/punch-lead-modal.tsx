@@ -132,19 +132,28 @@ export function PunchLeadModal({
   useEffect(() => {
     if (!open) return;
     setConfirmationFlowEnabled(null);
-    fetch("/api/partner/settings")
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    fetch("/api/partner/settings", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("settings"))))
       .then((data) => {
         setConfirmationFlowEnabled(data.permissions?.cpConfirmationFlowEnabled !== false);
       })
       .catch(() => {
         setConfirmationFlowEnabled(true);
-        addToast({
-          type: "warning",
-          title: "Could not load confirmation settings",
-          message: "Punch will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
-        });
-      });
+        if (!controller.signal.aborted) {
+          addToast({
+            type: "warning",
+            title: "Could not load confirmation settings",
+            message: "Punch will continue with confirmation turned on. Refresh the page if Send Confirmation is missing.",
+          });
+        }
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, addToast]);
 
   useEffect(() => {
@@ -307,15 +316,8 @@ export function PunchLeadModal({
     });
   };
 
-  const handleSubmit = async (sendConfirmation: boolean) => {
-    if (sendConfirmation && !form.email.trim()) {
-      addToast({
-        type: "error",
-        title: "Email needed",
-        message: "Add a customer email to send confirmation, or save the lead as a draft without emailing.",
-      });
-      return;
-    }
+  const handleSubmit = async () => {
+    const wantsConfirmation = confirmationFlowEnabled === true && Boolean(form.email.trim());
     if (!validateStep0()) {
       setAttemptedContinue(true);
       setStep(0);
@@ -332,7 +334,7 @@ export function PunchLeadModal({
           mobile: composeMobile(countryDial, nationalMobile),
           projectId: activeProjectId,
           intentType: "LEAD_ONLY",
-          sendConfirmation,
+          sendConfirmation: wantsConfirmation,
         }),
       });
       const data = await parsePartnerApiResponse(res);
@@ -395,15 +397,15 @@ export function PunchLeadModal({
       void qc.invalidateQueries({ queryKey: ["partner", "leads"] });
       void qc.invalidateQueries({ queryKey: ["partner", "analytics"] });
       addToast({
-        type: data.sentConfirmation ? "success" : sendConfirmation ? "warning" : "success",
-        title: sendConfirmation
+        type: data.sentConfirmation ? "success" : wantsConfirmation ? "warning" : "success",
+        title: wantsConfirmation
           ? (data.sentConfirmation ? "Confirmation sent" : "Lead punched — email not sent")
-          : "Lead saved as draft",
-        message: sendConfirmation
+          : "Lead punched",
+        message: wantsConfirmation
           ? (data.sentConfirmation
             ? "Customer will receive a confirmation email to accept interest."
             : partnerConfirmationEmailFailure(data.emailError, data.emailMocked))
-          : "You can send confirmation later from the leads page.",
+                  : "The lead was punched without emailing the customer.",
       });
     } catch (err) {
       addToast({
@@ -594,8 +596,8 @@ export function PunchLeadModal({
               <p className="text-muted-foreground text-xs">
                 {confirmationFlowEnabled === true
                   ? (form.email.trim()
-                    ? "Save as draft without emailing, or send a confirmation email now. Phone and email stay protected for 15 days after punch."
-                    : "Save as draft. Add a customer email if you want to send confirmation. Phone stays protected for 15 days after punch.")
+                    ? "Punch this lead and send a confirmation email to the customer. Phone and email stay protected for 15 days after punch."
+                    : "Punch this lead without email. No confirmation email will be sent. Phone stays protected for 15 days after punch.")
                   : confirmationFlowEnabled === false
                     ? "Punch this lead to save the customer. Phone stays protected for 15 days after punch."
                     : "Loading portal permissions…"}
@@ -609,22 +611,12 @@ export function PunchLeadModal({
                 <Button variant="gold" disabled>
                   Loading…
                 </Button>
-              ) : confirmationFlowEnabled ? (
-                <>
-                  <Button variant="outline" loading={loading} onClick={() => handleSubmit(false)}>
-                    Save as Draft
-                  </Button>
-                  <Button
-                    variant="gold"
-                    loading={loading}
-                    disabled={!form.email.trim()}
-                    onClick={() => handleSubmit(true)}
-                  >
-                    Punch Lead &amp; Send Confirmation
-                  </Button>
-                </>
+              ) : confirmationFlowEnabled && form.email.trim() ? (
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit()}>
+                  Punch Lead &amp; Send Confirmation
+                </Button>
               ) : (
-                <Button variant="gold" loading={loading} onClick={() => handleSubmit(false)}>
+                <Button variant="gold" loading={loading} onClick={() => handleSubmit()}>
                   Punch Lead
                 </Button>
               )}
@@ -640,15 +632,13 @@ export function PunchLeadModal({
               </div>
             </div>
             <h3 className="text-lg font-semibold text-foreground">
-              {sentConfirmation ? "Lead Punched — Confirmation Sent" : "Lead Saved"}
+              {sentConfirmation ? "Lead Punched — Confirmation Sent" : "Lead Punched"}
             </h3>
             <p className="text-sm text-muted-foreground mt-2">
               {sentConfirmation
-                ? "The customer must accept the confirmation email to complete this lead."
+                ? "The lead was punched. The customer must accept the confirmation email to confirm interest."
                 : emailWarning
-                  || (confirmationFlowEnabled === true
-                    ? "The lead was saved. You can send confirmation later from the leads page."
-                    : "The lead was punched successfully.")}
+                  || "The lead was punched successfully."}
             </p>
             {createdLeadId && (
               <div className="mt-4 rounded-lg border border-border bg-blue-50/60 p-3">

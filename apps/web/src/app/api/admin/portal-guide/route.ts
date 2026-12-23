@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
 import { portalGuideVideoCreateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 function parseDurationSec(label?: string | null, explicit?: number | null) {
   if (typeof explicit === "number" && Number.isFinite(explicit)) return explicit;
@@ -11,7 +12,7 @@ function parseDurationSec(label?: string | null, explicit?: number | null) {
 }
 
 export const GET = withApiRoute("admin.portalGuide.list", async () => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const rows = await prisma.portalGuideVideo.findMany({
@@ -21,7 +22,7 @@ export const GET = withApiRoute("admin.portalGuide.list", async () => {
 });
 
 export const POST = withApiRoute("admin.portalGuide.create", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const body = await req.json().catch(() => null);
@@ -51,6 +52,15 @@ export const POST = withApiRoute("admin.portalGuide.create", async (req: Request
         active: data.active ?? true,
       },
     });
+  });
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PORTAL_GUIDE_CREATED",
+    entityType: "PortalGuideVideo",
+    entityId: row.id,
+    metadata: { title: row.title },
+    ipAddress: getIpFromRequest(req),
   });
 
   return apiResponse(row, 201);

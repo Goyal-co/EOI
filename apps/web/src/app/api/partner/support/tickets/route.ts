@@ -29,7 +29,7 @@ export const GET = withApiRoute("partner.support.tickets.list", async () => {
             where: {
               readByPartnerAt: null,
               internal: false,
-              sender: { role: "ADMIN" },
+              sender: { role: { in: ["ADMIN", "CP_MANAGER"] } },
             },
           },
         },

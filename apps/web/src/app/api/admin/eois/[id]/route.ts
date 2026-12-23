@@ -1,9 +1,9 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { maskFormData } from "@/lib/services/form-data-pii";
 
 export const GET = withApiRoute("admin.eois.id.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;

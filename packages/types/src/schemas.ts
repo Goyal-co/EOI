@@ -159,8 +159,16 @@ export const eoiBankDetailsSchema = z.object({
 
 export const approvalActionSchema = z.object({
   action: z.enum(["APPROVE", "REJECT", "REQUEST_CORRECTION"]),
-  reason: z.string().optional(),
-  remarks: z.string().optional(),
+  reason: z.string().trim().max(2000).optional(),
+  remarks: z.string().trim().max(2000).optional(),
+}).superRefine((value, ctx) => {
+  if (value.action !== "APPROVE" && !value.reason) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["reason"],
+      message: value.action === "REJECT" ? "A rejection reason is required" : "Correction details are required",
+    });
+  }
 });
 
 export const customerProfileSchema = z.object({
@@ -339,6 +347,7 @@ export const adminUserCreateSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(8),
+  role: z.enum(["ADMIN", "CP_MANAGER"]).optional(),
 });
 
 export const emailTemplatePatchSchema = z.object({

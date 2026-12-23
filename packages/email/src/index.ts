@@ -29,6 +29,7 @@ export {
   getPartnerEoisUrl,
   getPartnerResetPasswordUrl,
   getAdminLoginUrl,
+  getAdminResetPasswordUrl,
   getAdminLeadsUrl,
   canonicalizeEmailUrl,
   rewriteEmailHtmlUrls,

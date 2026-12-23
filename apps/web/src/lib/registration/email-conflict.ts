@@ -57,7 +57,7 @@ export async function checkCpRegistrationEmail(email: string): Promise<CpEmailCh
     };
   }
 
-  if (existingUser.role === "ADMIN") {
+  if (existingUser.role === "ADMIN" || existingUser.role === "CP_MANAGER") {
     return {
       allowed: false,
       code: "DUPLICATE_ADMIN",

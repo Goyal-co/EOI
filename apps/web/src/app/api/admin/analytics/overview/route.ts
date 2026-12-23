@@ -1,10 +1,10 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { computeGrowth, getPeriodWindows, dateRangeFilter } from "@/lib/analytics/growth";
 import { resolveProjectBannerUrl } from "@/lib/project-banner";
 
 export const GET = withApiRoute("admin.analytics.overview.get", async () => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { currentStart, currentEnd, previousStart, previousEnd } = getPeriodWindows();
@@ -55,6 +55,9 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
     currentLeadOnlyConfirmed,
     previousLeadOnlyConfirmed,
     eoiLeadsTotal,
+    bookedLeads,
+    currentBookedLeads,
+    previousBookedLeads,
   ] = await Promise.all([
     prisma.channelPartner.count({ where: { status: "APPROVED" } }),
     prisma.channelPartner.count({ where: { status: "PENDING" } }),
@@ -63,10 +66,10 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
     prisma.eOI.count({ where: { status: "APPROVED" } }),
     prisma.eOI.count({ where: { status: "REJECTED" } }),
     prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
-    prisma.lead.count({ where: { journeyStatus: "DRAFT" } }),
+    prisma.eOI.count({ where: { status: "DRAFT" } }),
     prisma.lead.count({ where: { journeyStatus: "CONFIRMATION_PENDING" } }),
-    prisma.eOI.count({ where: { chequeUploaded: true } }),
-    prisma.eOI.count({ where: { status: "SUBMITTED", chequeUploaded: false } }),
+    prisma.eOI.count({ where: { chequeUploaded: true, status: { not: "PENDING_SUBMISSION" } } }),
+    prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] }, chequeUploaded: false } }),
     prisma.channelPartner.count({ where: { status: "APPROVED", createdAt: currentRange } }),
     prisma.channelPartner.count({ where: { status: "APPROVED", createdAt: previousRange } }),
     prisma.channelPartner.count({ where: { status: "PENDING", createdAt: currentRange } }),
@@ -81,14 +84,14 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
     prisma.eOI.count({ where: { status: "REJECTED", updatedAt: previousRange } }),
     prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] }, submittedAt: currentRange } }),
     prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] }, submittedAt: previousRange } }),
-    prisma.lead.count({ where: { journeyStatus: "DRAFT", createdAt: currentRange } }),
-    prisma.lead.count({ where: { journeyStatus: "DRAFT", createdAt: previousRange } }),
+    prisma.eOI.count({ where: { status: "DRAFT", createdAt: currentRange } }),
+    prisma.eOI.count({ where: { status: "DRAFT", createdAt: previousRange } }),
     prisma.lead.count({ where: { journeyStatus: "CONFIRMATION_PENDING", createdAt: currentRange } }),
     prisma.lead.count({ where: { journeyStatus: "CONFIRMATION_PENDING", createdAt: previousRange } }),
     prisma.eOI.count({ where: { chequeUploaded: true, updatedAt: currentRange } }),
     prisma.eOI.count({ where: { chequeUploaded: true, updatedAt: previousRange } }),
-    prisma.eOI.count({ where: { status: "SUBMITTED", chequeUploaded: false, submittedAt: currentRange } }),
-    prisma.eOI.count({ where: { status: "SUBMITTED", chequeUploaded: false, submittedAt: previousRange } }),
+    prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] }, chequeUploaded: false, submittedAt: currentRange } }),
+    prisma.eOI.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] }, chequeUploaded: false, submittedAt: previousRange } }),
     prisma.lead.count({ where: { intentType: "LEAD_ONLY" } }),
     prisma.lead.count({ where: { intentType: "LEAD_ONLY", journeyStatus: "CONFIRMATION_PENDING" } }),
     prisma.lead.count({ where: { intentType: "LEAD_ONLY", journeyStatus: "LEAD_CONFIRMED" } }),
@@ -99,6 +102,9 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
     prisma.lead.count({ where: { intentType: "LEAD_ONLY", journeyStatus: "LEAD_CONFIRMED", createdAt: currentRange } }),
     prisma.lead.count({ where: { intentType: "LEAD_ONLY", journeyStatus: "LEAD_CONFIRMED", createdAt: previousRange } }),
     prisma.lead.count({ where: { intentType: "EOI" } }),
+    prisma.lead.count({ where: { journeyStatus: "BOOKED" } }),
+    prisma.lead.count({ where: { journeyStatus: "BOOKED", updatedAt: currentRange } }),
+    prisma.lead.count({ where: { journeyStatus: "BOOKED", updatedAt: previousRange } }),
   ]);
 
   const pendingApprovals = submittedEOIs;
@@ -106,20 +112,38 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
   const projects = await prisma.project.findMany({
     where: { status: "ACTIVE" },
     include: {
-      _count: { select: { leads: true, eois: true } },
-      leads: { select: { intentType: true } },
-      eois: { where: { status: { in: ["APPROVED", "CLOSED"] } }, select: { id: true } },
+      _count: {
+        select: {
+          leads: true,
+          eois: { where: { status: { not: "PENDING_SUBMISSION" } } },
+        },
+      },
     },
+    orderBy: { leads: { _count: "desc" } },
     take: 6,
   });
+  const projectIds = projects.map((project) => project.id);
+  const projectLeadGroups = projectIds.length
+    ? await prisma.lead.groupBy({
+        by: ["projectId", "intentType", "journeyStatus"],
+        where: { projectId: { in: projectIds } },
+        _count: { id: true },
+      })
+    : [];
 
   const eoisByCP = await prisma.channelPartner.findMany({
     where: { status: "APPROVED" },
     include: {
       user: { select: { name: true } },
-      _count: { select: { leads: true, eois: true } },
+      _count: {
+        select: {
+          leads: true,
+          eois: { where: { status: { not: "PENDING_SUBMISSION" } } },
+        },
+      },
       eois: { where: { status: "APPROVED" }, select: { id: true } },
     },
+    orderBy: { eois: { _count: "desc" } },
     take: 10,
   });
 
@@ -158,8 +182,10 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
 
   const projectPerformance = await Promise.all(
     projects.map(async (p) => {
-      const leadOnlyCount = p.leads.filter((l) => l.intentType === "LEAD_ONLY").length;
-      const eoiLeadCount = p.leads.filter((l) => l.intentType === "EOI").length;
+      const groups = projectLeadGroups.filter((group) => group.projectId === p.id);
+      const leadOnlyCount = groups.filter((group) => group.intentType === "LEAD_ONLY").reduce((sum, group) => sum + group._count.id, 0);
+      const eoiLeadCount = groups.filter((group) => group.intentType === "EOI").reduce((sum, group) => sum + group._count.id, 0);
+      const bookedCount = groups.filter((group) => group.journeyStatus === "BOOKED").reduce((sum, group) => sum + group._count.id, 0);
       return {
         id: p.id,
         name: p.name,
@@ -170,8 +196,8 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
         totalEois: p._count.eois,
         leadOnlyCount,
         eoiLeadCount,
-        totalClosures: p.eois.length,
-        conversionRate: p._count.leads > 0 ? Math.round((p.eois.length / p._count.leads) * 100) : 0,
+        totalClosures: bookedCount,
+        conversionRate: p._count.leads > 0 ? Math.round((bookedCount / p._count.leads) * 100) : 0,
       };
     })
   );
@@ -189,7 +215,7 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
       confirmationPending: { value: confirmationPending, growth: computeGrowth(currentConfirmationPending, previousConfirmationPending) },
       chequeUploaded: { value: chequeUploaded, growth: computeGrowth(currentChequeUploaded, previousChequeUploaded) },
       chequeMissing: { value: chequeMissing, growth: computeGrowth(currentChequeMissing, previousChequeMissing) },
-      closures: { value: approvedEOIs, growth: computeGrowth(currentApprovedEOIs, previousApprovedEOIs) },
+      closures: { value: bookedLeads, growth: computeGrowth(currentBookedLeads, previousBookedLeads) },
       leadOnlyTotal: { value: leadOnlyTotal, growth: computeGrowth(currentLeadOnlyTotal, previousLeadOnlyTotal) },
       leadOnlyPending: { value: leadOnlyPending, growth: computeGrowth(currentLeadOnlyPending, previousLeadOnlyPending) },
       leadOnlyConfirmed: { value: leadOnlyConfirmed, growth: computeGrowth(currentLeadOnlyConfirmed, previousLeadOnlyConfirmed) },
@@ -211,6 +237,7 @@ export const GET = withApiRoute("admin.analytics.overview.get", async () => {
         { name: "Lead", value: leadOnlyTotal },
       ],
       eoisByCP: eoisByCP.map((cp) => ({
+        id: cp.id,
         name: cp.user.name || "CP",
         value: cp._count.eois,
         approved: cp.eois.length,

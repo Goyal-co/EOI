@@ -1,7 +1,8 @@
 import { prisma } from "@goyal/db";
-import { projectSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { projectSchema, projectEoiRuleSchema } from "@goyal/types";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { resolveProjectBannerUrl } from "@/lib/project-banner";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 function normalizeLocationLink(value: string | undefined): string | null {
   if (!value?.trim()) return null;
@@ -9,7 +10,7 @@ function normalizeLocationLink(value: string | undefined): string | null {
 }
 
 export const GET = withApiRoute("admin.projects.get", async () => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const projects = await prisma.project.findMany({
@@ -44,13 +45,15 @@ export const GET = withApiRoute("admin.projects.get", async () => {
 });
 
 export const POST = withApiRoute("admin.projects.post", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const body = await req.json();
   const { eoiRule, ...rest } = body;
   const parsed = projectSchema.safeParse(rest);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
+  const ruleParsed = eoiRule ? projectEoiRuleSchema.safeParse(eoiRule) : null;
+  if (ruleParsed && !ruleParsed.success) return apiError(ruleParsed.error.errors[0].message);
 
   const project = await prisma.project.create({
     data: {
@@ -71,19 +74,24 @@ export const POST = withApiRoute("admin.projects.post", async (req: Request) => 
     },
   });
 
-  if (eoiRule) {
-    const { projectEoiRuleSchema } = await import("@goyal/types");
-    const ruleParsed = projectEoiRuleSchema.safeParse(eoiRule);
-    if (ruleParsed.success) {
-      await prisma.eOIRule.create({
-        data: {
-          projectId: project.id,
-          minBudget: ruleParsed.data.minBudget,
-          requiredDocuments: ruleParsed.data.requiredDocuments || [],
-        },
-      });
-    }
+  if (ruleParsed?.success) {
+    await prisma.eOIRule.create({
+      data: {
+        projectId: project.id,
+        minBudget: ruleParsed.data.minBudget,
+        requiredDocuments: ruleParsed.data.requiredDocuments || [],
+      },
+    });
   }
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROJECT_CREATED",
+    entityType: "Project",
+    entityId: project.id,
+    metadata: { name: project.name, status: project.status, eoiStatus: project.eoiStatus },
+    ipAddress: getIpFromRequest(req),
+  });
 
   return apiResponse(project, 201);
 });

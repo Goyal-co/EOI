@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   DataTable, StatusBadge, Button, Drawer, Card, Modal, useToast, Textarea, PageHeader, Input,
 } from "@goyal/ui";
 import { Eye, CheckCircle, Ban, ExternalLink, Download, FileText, Trash2, Search } from "lucide-react";
 import { useAdminCPs, useAdminProjects } from "@/lib/hooks";
+import { useAdminRole } from "@/lib/use-admin-role";
 import {
   downloadPresignedAsset,
   openPresignedAsset,
@@ -29,6 +32,7 @@ interface ChannelPartner {
   status: string;
   city: string;
   createdAt: string;
+  blockReason?: string | null;
 }
 
 interface CPDocument {
@@ -48,6 +52,7 @@ interface CPProfile {
   city: string;
   mobile?: string | null;
   status: string;
+  blockReason?: string | null;
   user: { name: string; email: string; status: string };
   documents?: CPDocument[];
   projectAccess?: { projectId: string; project: { id: string; name: string } }[];
@@ -74,7 +79,7 @@ interface Project {
   name: string;
 }
 
-type TabFilter = "all" | "pending";
+type TabFilter = "all" | "pending" | "blocked";
 
 const DOC_DISPLAY_ORDER = ["RERA_CERT", "PAN", "CHEQUE", "GST_CERT", "VISITING_CARD"];
 
@@ -122,7 +127,7 @@ function DocumentPreviewCard({
           <p className="text-xs text-muted-foreground truncate">{doc.fileName}</p>
         </div>
         <div className="flex gap-1 shrink-0">
-          <Button variant="outline" size="sm" onClick={() => openPresignedAsset(apiPath)}>
+          <Button variant="outline" size="sm" onClick={() => openPresignedAsset(apiPath)} title="Open document" aria-label={`Open ${doc.fileName}`}>
             <ExternalLink className="h-3.5 w-3.5" />
             View
           </Button>
@@ -175,15 +180,20 @@ function DocumentPreviewCard({
 }
 
 export default function AdminChannelPartnersPage() {
+  const { canDelete } = useAdminRole();
+  const searchParams = useSearchParams();
   const { data, isLoading } = useAdminCPs();
   const { data: projectsData } = useAdminProjects();
-  const allCps = (data as ChannelPartner[]) || [];
+  const allCps = useMemo(() => (data as ChannelPartner[]) || [], [data]);
   const projects = (projectsData as Project[]) || [];
   const qc = useQueryClient();
   const { addToast } = useToast();
 
-  const [tab, setTab] = useState<TabFilter>("all");
-  const [search, setSearch] = useState("");
+  const initialTab = searchParams.get("tab");
+  const [tab, setTab] = useState<TabFilter>(
+    initialTab === "pending" || initialTab === "blocked" ? initialTab : "all",
+  );
+  const [search, setSearch] = useState(searchParams.get("q") || "");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profile, setProfile] = useState<CPProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
@@ -209,9 +219,16 @@ export default function AdminChannelPartnersPage() {
   const [bulkProjectIds, setBulkProjectIds] = useState<string[]>([]);
   const [bulkAssignLoading, setBulkAssignLoading] = useState(false);
 
+  const pendingCount = useMemo(() => allCps.filter((cp) => cp.status === "PENDING").length, [allCps]);
+  const blockedCount = useMemo(() => allCps.filter((cp) => cp.status === "BLOCKED").length, [allCps]);
+
   const cps = useMemo(() => {
     const byTab =
-      tab === "pending" ? allCps.filter((cp) => cp.status === "PENDING") : allCps;
+      tab === "pending"
+        ? allCps.filter((cp) => cp.status === "PENDING")
+        : tab === "blocked"
+          ? allCps.filter((cp) => cp.status === "BLOCKED")
+          : allCps;
     const q = search.trim().toLowerCase();
     if (!q) return byTab;
     const digits = q.replace(/\D/g, "");
@@ -238,8 +255,35 @@ export default function AdminChannelPartnersPage() {
   }, [allCps, tab, search]);
 
   useEffect(() => {
-    setSelectedCpIds((prev) => prev.filter((id) => allCps.some((cp) => cp.id === id)));
+    setSelectedCpIds((prev) => {
+      const next = prev.filter((id) => allCps.some((cp) => cp.id === id));
+      return next.length === prev.length ? prev : next;
+    });
   }, [allCps]);
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "pending" || tabParam === "blocked" || tabParam === "all") setTab(tabParam);
+    const q = searchParams.get("q");
+    if (q) setSearch(q);
+  }, [searchParams]);
+
+  const openedPartnerId = useRef<string | null>(null);
+  useEffect(() => {
+    const id = searchParams.get("id");
+    if (!id || allCps.length === 0 || openedPartnerId.current === id) return;
+    const match = allCps.find((cp) => cp.id === id);
+    if (!match) return;
+    openedPartnerId.current = id;
+    void viewProfile(match);
+    // Open a deep-linked partner once the list is available.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, allCps]);
+
+  const exportParams = new URLSearchParams({ type: "cps", format: "csv" });
+  if (tab === "pending") exportParams.set("status", "PENDING");
+  if (tab === "blocked") exportParams.set("status", "BLOCKED");
+  if (search.trim()) exportParams.set("q", search.trim());
 
   const selectedApprovedCount = useMemo(
     () => selectedCpIds.filter((id) => allCps.find((cp) => cp.id === id)?.status === "APPROVED").length,
@@ -530,8 +574,9 @@ export default function AdminChannelPartnersPage() {
           ...(profile ? [{ label: profile.user.name }] : []),
         ]}
         actions={
-          <Button variant="outline" size="sm" onClick={() => window.open("/api/admin/export?type=cps&format=csv", "_blank")}>
-            Export CSV
+          <Button variant="outline" size="sm" onClick={() => window.open(`/api/admin/export?${exportParams.toString()}`, "_blank")}>
+            <Download className="h-4 w-4" />
+            {tab !== "all" || search.trim() ? "Export filtered CSV" : "Export CSV"}
           </Button>
         }
       />
@@ -550,7 +595,14 @@ export default function AdminChannelPartnersPage() {
             size="sm"
             onClick={() => setTab("pending")}
           >
-            Pending
+            Pending{pendingCount ? ` (${pendingCount})` : ""}
+          </Button>
+          <Button
+            variant={tab === "blocked" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab("blocked")}
+          >
+            Blocked{blockedCount ? ` (${blockedCount})` : ""}
           </Button>
         </div>
         <div className="relative w-full sm:max-w-sm">
@@ -623,7 +675,9 @@ export default function AdminChannelPartnersPage() {
             ? "No matching partners"
             : tab === "pending"
               ? "No pending partners"
-              : "No channel partners"
+              : tab === "blocked"
+                ? "No blocked partners"
+                : "No channel partners"
         }
         emptyDescription={
           search.trim()
@@ -634,15 +688,23 @@ export default function AdminChannelPartnersPage() {
           const cp = row as ChannelPartner;
           return (
             <div className="flex gap-2 justify-end">
-              <Button variant="ghost" size="sm" onClick={() => viewProfile(cp)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => viewProfile(cp)}
+                title="View partner"
+                aria-label={`View ${cp.name}`}
+              >
                 <Eye className="h-4 w-4" />
               </Button>
-              {cp.status !== "APPROVED" && cp.status !== "BLOCKED" && (
+              {cp.status !== "APPROVED" && (
                 <Button
                   variant="ghost"
                   size="sm"
                   loading={actionLoading === cp.id}
                   onClick={() => openApproveModal(cp)}
+                  title={cp.status === "BLOCKED" ? "Re-approve partner" : "Approve partner"}
+                  aria-label={`${cp.status === "BLOCKED" ? "Re-approve" : "Approve"} ${cp.name}`}
                 >
                   <CheckCircle className="h-4 w-4 text-emerald-600" />
                 </Button>
@@ -653,18 +715,24 @@ export default function AdminChannelPartnersPage() {
                   size="sm"
                   loading={actionLoading === cp.id}
                   onClick={() => updateStatus(cp, "BLOCKED")}
+                  title="Block partner"
+                  aria-label={`Block ${cp.name}`}
                 >
                   <Ban className="h-4 w-4 text-red-500" />
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={actionLoading === cp.id}
-                onClick={() => openDeleteModal(cp)}
-              >
-                <Trash2 className="h-4 w-4 text-red-600" />
-              </Button>
+              {canDelete && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={actionLoading === cp.id}
+                  onClick={() => openDeleteModal(cp)}
+                  title="Delete partner"
+                  aria-label={`Delete ${cp.name}`}
+                >
+                  <Trash2 className="h-4 w-4 text-red-600" />
+                </Button>
+              )}
             </div>
           );
         }}
@@ -737,7 +805,7 @@ export default function AdminChannelPartnersPage() {
           setApproveModalOpen(open);
           if (!open) setCpToApprove(null);
         }}
-        title="Approve Channel Partner"
+        title={cpToApprove?.status === "BLOCKED" ? "Re-approve Channel Partner" : "Approve Channel Partner"}
         description={cpToApprove ? `Review documents and assign projects for ${cpToApprove.name}` : undefined}
         size="xl"
       >
@@ -916,21 +984,30 @@ export default function AdminChannelPartnersPage() {
                 <p className="mt-1 text-sm font-medium text-foreground">{profile.mobile}</p>
               ) : null}
               <div className="mt-2"><StatusBadge status={profile.status} /></div>
+              {profile.status === "BLOCKED" && profile.blockReason ? (
+                <p className="mt-2 text-sm text-red-700">Blocked: {profile.blockReason}</p>
+              ) : null}
             </Card>
 
             <div className="grid grid-cols-2 gap-3">
-              <Card className="p-3 text-center">
-                <p className="text-2xl font-bold text-foreground">{profile.performance.totalLeads}</p>
-                <p className="text-xs text-muted-foreground">Total Leads</p>
-              </Card>
-              <Card className="p-3 text-center">
-                <p className="text-2xl font-bold text-foreground">{profile.performance.totalEOIs}</p>
-                <p className="text-xs text-muted-foreground">Total EOIs</p>
-              </Card>
-              <Card className="p-3 text-center">
-                <p className="text-2xl font-bold text-emerald-600">{profile.performance.approvedEOIs}</p>
-                <p className="text-xs text-muted-foreground">Approved</p>
-              </Card>
+              <Link href={`/admin/leads?cpId=${encodeURIComponent(profile.id)}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30">
+                <Card className="p-3 text-center hover:border-blue-300">
+                  <p className="text-2xl font-bold text-foreground">{profile.performance.totalLeads}</p>
+                  <p className="text-xs text-muted-foreground">Total Leads</p>
+                </Card>
+              </Link>
+              <Link href={`/admin/eois?cpId=${encodeURIComponent(profile.id)}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30">
+                <Card className="p-3 text-center hover:border-blue-300">
+                  <p className="text-2xl font-bold text-foreground">{profile.performance.totalEOIs}</p>
+                  <p className="text-xs text-muted-foreground">Total EOIs</p>
+                </Card>
+              </Link>
+              <Link href={`/admin/eois?cpId=${encodeURIComponent(profile.id)}&status=APPROVED`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30">
+                <Card className="p-3 text-center hover:border-blue-300">
+                  <p className="text-2xl font-bold text-emerald-600">{profile.performance.approvedEOIs}</p>
+                  <p className="text-xs text-muted-foreground">Approved</p>
+                </Card>
+              </Link>
               <Card className="p-3 text-center">
                 <p className="text-2xl font-bold text-[#2563EB]">{profile.performance.approvalRatio}%</p>
                 <p className="text-xs text-muted-foreground">Approval Rate</p>
@@ -996,6 +1073,15 @@ export default function AdminChannelPartnersPage() {
                   ))}
                 </div>
               </Card>
+            )}
+
+            {profile.status === "BLOCKED" && (
+              <Button variant="gold" className="w-full" onClick={() => {
+                const match = allCps.find((cp) => cp.id === profile.id);
+                if (match) void openApproveModal(match);
+              }}>
+                Re-approve partner
+              </Button>
             )}
 
             <Card className="p-4">

@@ -1,8 +1,9 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { maskFormData } from "@/lib/services/form-data-pii";
 
 export const GET = withApiRoute("admin.eois.pending.get", async () => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const eois = await prisma.eOI.findMany({
@@ -33,7 +34,8 @@ export const GET = withApiRoute("admin.eois.pending.get", async () => {
       filledBy: e.filledBy,
       referenceNumber: e.referenceNumber,
       journeyStatus: e.lead.journeyStatus,
-      formData: e.formData,
+      formData: maskFormData((e.formData as Record<string, unknown>) || {}),
+      piiMasked: e.filledBy !== "CP",
       documents: e.documents,
       chequeNumber: e.chequeNumber,
       chequeUploaded: e.chequeUploaded,

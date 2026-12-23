@@ -101,7 +101,7 @@ export default function AdminLoginPage() {
             />
             Remember me
           </label>
-          <Link href="/partner/forgot-password" className="text-sm text-blue-600 hover:underline">
+          <Link href="/forgot-password" className="text-sm text-blue-600 hover:underline">
             Forgot Password?
           </Link>
         </div>
@@ -116,7 +116,7 @@ export default function AdminLoginPage() {
         </span>
         <p className="flex items-center justify-center gap-1.5 pt-1 text-center text-xs text-muted-foreground">
           <Lock className="h-3.5 w-3.5 text-gold" />
-          Authorized administrators only
+          Authorized administrators and CP managers only
         </p>
       </div>
     </AuthLayout>

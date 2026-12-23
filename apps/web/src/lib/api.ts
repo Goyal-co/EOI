@@ -12,6 +12,8 @@ import {
 } from "@/lib/server-log";
 
 export const PARTNER_PORTAL_ROLES: UserRole[] = ["CHANNEL_PARTNER", "CP_TEAM_MEMBER"];
+export const ADMIN_STAFF_ROLES: UserRole[] = ["ADMIN", "CP_MANAGER"];
+export const ADMIN_ONLY_ROLES: UserRole[] = ["ADMIN"];
 
 export async function getSession() {
   return auth();
@@ -111,6 +113,19 @@ export async function withAuth(roles?: UserRole[]) {
       session: null,
     };
   }
+  const current = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { status: true, role: true },
+  });
+  if (!current || (current.status !== "ACTIVE" && current.status !== "PENDING")) {
+    return {
+      error: apiError("This account is inactive. Ask an administrator to reactivate it, then sign in again.", 403),
+      session: null,
+    };
+  }
+  session.user.role = current.role as UserRole;
+  session.user.status = current.status;
+
   if (roles && !roles.includes(session.user.role)) {
     return {
       error: apiError("You do not have permission to do this. Ask admin to check your account and project access.", 403),

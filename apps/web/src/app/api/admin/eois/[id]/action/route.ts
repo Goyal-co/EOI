@@ -1,5 +1,5 @@
 import { approvalActionSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { EOIEngine } from "@/lib/services/eoi-engine";
 import { getSystemSettings } from "@/lib/services/system-settings";
 import type { EOIStatus } from "@goyal/types";
@@ -11,7 +11,7 @@ const ACTION_STATUS_MAP = {
 };
 
 export const POST = withApiRoute("admin.eois.id.action.post", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -36,7 +36,13 @@ export const POST = withApiRoute("admin.eois.id.action.post", async (req: Reques
       action: parsed.data.action,
       expectedStatus: body.expectedStatus as EOIStatus | undefined,
     });
-    return apiResponse(result);
+    return apiResponse({
+      id: result.id,
+      status: result.status,
+      referenceNumber: result.referenceNumber,
+      adminRemarks: result.adminRemarks,
+      rejectionReason: result.rejectionReason,
+    });
   } catch (e) {
     const message = (e as Error).message;
     if (message.includes("status changed")) return apiError(message, 409);

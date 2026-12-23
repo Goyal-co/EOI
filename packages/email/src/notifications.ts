@@ -435,7 +435,7 @@ export class NotificationService {
     // In-app + support inbox for admins (history lives in Admin Leads)
     try {
       const admins = await prisma.user.findMany({
-        where: { role: "ADMIN", status: "ACTIVE" },
+        where: { role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
         select: { id: true, email: true, name: true },
         take: 20,
       });

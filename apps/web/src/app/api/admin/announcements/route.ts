@@ -1,9 +1,10 @@
 import { prisma } from "@goyal/db";
 import { announcementCreateSchema } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 export const GET = withApiRoute("admin.announcements.list", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const url = new URL(req.url);
@@ -24,7 +25,7 @@ export const GET = withApiRoute("admin.announcements.list", async (req: Request)
 });
 
 export const POST = withApiRoute("admin.announcements.create", async (req: Request) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const body = await req.json().catch(() => null);
@@ -49,6 +50,15 @@ export const POST = withApiRoute("admin.announcements.create", async (req: Reque
       createdById: session!.user.id,
     },
     include: { attachments: true, project: { select: { id: true, name: true } } },
+  });
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "ANNOUNCEMENT_CREATED",
+    entityType: "EoiAnnouncement",
+    entityId: row.id,
+    metadata: { title: row.title, status: row.status },
+    ipAddress: getIpFromRequest(req),
   });
 
   return apiResponse(row, 201);

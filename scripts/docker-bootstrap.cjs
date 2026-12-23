@@ -15,6 +15,26 @@ const path = require("node:path");
 const { PrismaClient } = require("@prisma/client");
 const bcrypt = require("bcryptjs");
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function connectWithRetry(prisma, attempts = 8) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await prisma.$connect();
+      return;
+    } catch (error) {
+      lastError = error;
+      const delay = Math.min(1000 * 2 ** (attempt - 1), 8000);
+      console.warn(`[db] connection attempt ${attempt}/${attempts} failed — retrying in ${delay}ms`);
+      await sleep(delay);
+    }
+  }
+  throw lastError;
+}
+
 async function tableExists(prisma, tableName) {
   const rows = await prisma.$queryRawUnsafe(
     `SELECT EXISTS (
@@ -40,6 +60,23 @@ async function migrationHistoryExists(prisma) {
      WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`,
   );
   return (rows[0]?.count ?? 0) > 0;
+}
+
+async function pendingMigrations(prisma) {
+  if (!(await tableExists(prisma, "_prisma_migrations"))) return listMigrationDirs();
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT "migration_name" AS name
+     FROM "_prisma_migrations"
+     WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`,
+  );
+  const applied = new Set(rows.map((row) => row.name));
+  const failed = await prisma.$queryRawUnsafe(
+    `SELECT COUNT(*)::int AS count
+     FROM "_prisma_migrations"
+     WHERE "finished_at" IS NULL AND "rolled_back_at" IS NULL`,
+  );
+  if ((failed[0]?.count ?? 0) > 0) return listMigrationDirs();
+  return listMigrationDirs().filter((name) => !applied.has(name));
 }
 
 function listMigrationDirs() {
@@ -129,9 +166,18 @@ async function backfillTeamMembers(prisma) {
     return;
   }
 
+  const cpIds = [...new Set(leads.map((lead) => lead.cpId))];
+  const roster = await prisma.cPTeamMember.findMany({
+    where: { cpId: { in: cpIds } },
+    select: { id: true, cpId: true, name: true },
+  });
   const rosterMap = new Map();
-  let linked = 0;
+  for (const member of roster) {
+    const key = `${member.cpId}|${(member.name || "").trim().toLowerCase()}`;
+    if (!rosterMap.has(key)) rosterMap.set(key, member.id);
+  }
 
+  const leadIdsByMember = new Map();
   for (const lead of leads) {
     const memberName = (lead.fosName || "").trim();
     if (!memberName) continue;
@@ -139,77 +185,66 @@ async function backfillTeamMembers(prisma) {
 
     let memberId = rosterMap.get(key);
     if (!memberId) {
-      const existing = await prisma.cPTeamMember.findFirst({
-        where: { cpId: lead.cpId, name: { equals: memberName, mode: "insensitive" } },
+      const created = await prisma.cPTeamMember.create({
+        data: { cpId: lead.cpId, name: memberName, role: "FOS" },
         select: { id: true },
       });
-      if (existing) {
-        memberId = existing.id;
-      } else {
-        const created = await prisma.cPTeamMember.create({
-          data: { cpId: lead.cpId, name: memberName, role: "FOS" },
-          select: { id: true },
-        });
-        memberId = created.id;
-      }
+      memberId = created.id;
       rosterMap.set(key, memberId);
     }
-
-    await prisma.lead.update({
-      where: { id: lead.id },
-      data: { teamMemberId: memberId },
-    });
-    linked += 1;
+    const ids = leadIdsByMember.get(memberId) || [];
+    ids.push(lead.id);
+    leadIdsByMember.set(memberId, ids);
   }
 
-  console.info(`[db] team member backfill — linked ${linked} leads, ${rosterMap.size} roster entries`);
+  let linked = 0;
+  for (const [memberId, ids] of leadIdsByMember) {
+    const updated = await prisma.lead.updateMany({
+      where: { id: { in: ids }, teamMemberId: null },
+      data: { teamMemberId: memberId },
+    });
+    linked += updated.count;
+  }
+
+  console.info(`[db] team member backfill — linked ${linked} leads, ${leadIdsByMember.size} roster entries`);
 }
 
-async function ensureSchema() {
+async function ensureSchema(prisma) {
   if (process.env.SKIP_DB_MIGRATE === "1" && process.env.DB_PUSH_ON_BOOT !== "1") {
     console.info("[db] SKIP_DB_MIGRATE=1 — skipping migrations");
     return;
   }
 
-  const prisma = new PrismaClient();
-  let migrateLabel = "applying pending Prisma migrations";
-  let ready = false;
-  let hasHistory = false;
-  let announcementsApplied = false;
-  try {
-    ready = await schemaReady(prisma);
-    hasHistory = await migrationHistoryExists(prisma);
-    announcementsApplied = await tableExists(prisma, "CPTeamMember");
-    migrateLabel = ready
-      ? "applying pending Prisma migrations"
-      : "first boot — applying Prisma migrations";
-  } finally {
-    await prisma.$disconnect();
-  }
+  const ready = await schemaReady(prisma);
+  const hasHistory = await migrationHistoryExists(prisma);
+  const announcementsApplied = await tableExists(prisma, "CPTeamMember");
+  const migrateLabel = ready
+    ? "applying pending Prisma migrations"
+    : "first boot — applying Prisma migrations";
 
   if (process.env.SKIP_DB_MIGRATE !== "1") {
     if (ready && !hasHistory) {
       baselineLegacySchema({ skipAnnouncements: !announcementsApplied });
     }
-    migrateDeploy(migrateLabel);
+    const pending = hasHistory ? await pendingMigrations(prisma) : listMigrationDirs();
+    if (hasHistory && pending.length === 0) {
+      console.info("[db] migrations already applied — skipping prisma migrate deploy");
+    } else {
+      migrateDeploy(migrateLabel);
+    }
   }
 
   if (process.env.DB_PUSH_ON_BOOT === "1") {
     pushSchema("optional schema sync with prisma db push");
   }
 
-  const verify = new PrismaClient();
-  try {
-    await ensureEmailTemplateTable(verify);
-    if (process.env.SKIP_TEAM_BACKFILL !== "1") {
-      await backfillTeamMembers(verify);
-    }
-  } finally {
-    await verify.$disconnect();
+  await ensureEmailTemplateTable(prisma);
+  if (process.env.SKIP_TEAM_BACKFILL !== "1") {
+    await backfillTeamMembers(prisma);
   }
 }
 
-async function ensureAdmin() {
+async function ensureAdmin(prisma) {
   if (process.env.SKIP_ADMIN_SEED === "1") {
     console.info("[admin] SKIP_ADMIN_SEED=1 — skipping");
     return;
@@ -222,28 +257,23 @@ async function ensureAdmin() {
     return;
   }
 
-  const prisma = new PrismaClient();
-  try {
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
-      console.info("[admin] superadmin already exists — skipping:", email);
-      return;
-    }
-    const passwordHash = await bcrypt.hash(password, 12);
-    await prisma.user.create({
-      data: {
-        email,
-        name,
-        passwordHash,
-        role: "ADMIN",
-        status: "ACTIVE",
-        adminProfile: { create: {} },
-      },
-    });
-    console.info("[admin] superadmin created:", email);
-  } finally {
-    await prisma.$disconnect();
+  const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (existing) {
+    console.info("[admin] superadmin already exists — skipping:", email);
+    return;
   }
+  const passwordHash = await bcrypt.hash(password, 12);
+  await prisma.user.create({
+    data: {
+      email,
+      name,
+      passwordHash,
+      role: "ADMIN",
+      status: "ACTIVE",
+      adminProfile: { create: {} },
+    },
+  });
+  console.info("[admin] superadmin created:", email);
 }
 
 async function main() {
@@ -251,11 +281,21 @@ async function main() {
     console.error("[db] DATABASE_URL is not set");
     process.exit(1);
   }
-  await ensureSchema();
-  await ensureAdmin();
+  const prisma = new PrismaClient();
+  try {
+    await connectWithRetry(prisma);
+    await ensureSchema(prisma);
+    await ensureAdmin(prisma);
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
-main().catch((error) => {
-  console.error("[bootstrap] failed:", error.message || error);
-  process.exit(1);
-});
+module.exports = { main };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("[bootstrap] failed:", error.message || error);
+    process.exit(1);
+  });
+}

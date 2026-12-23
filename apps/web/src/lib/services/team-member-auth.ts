@@ -83,7 +83,7 @@ export async function syncTeamMemberLogin(params: {
     if (existingUser.role === "CHANNEL_PARTNER") {
       throw new TeamMemberAuthError("This email belongs to a channel partner account");
     }
-    if (existingUser.role === "CUSTOMER" || existingUser.role === "ADMIN") {
+    if (existingUser.role === "CUSTOMER" || existingUser.role === "ADMIN" || existingUser.role === "CP_MANAGER") {
       throw new TeamMemberAuthError("This email is already registered on another portal");
     }
     if (

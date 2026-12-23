@@ -2,6 +2,7 @@ import { prisma } from "@goyal/db";
 import { emailTemplatePatchSchema } from "@goyal/types";
 import { syncDefaultEmailTemplates } from "@goyal/email";
 import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 
 export const GET = withApiRoute("admin.email-templates.get", async (req: Request) => {
   const { error } = await withAuth(["ADMIN"]);
@@ -19,7 +20,7 @@ export const GET = withApiRoute("admin.email-templates.get", async (req: Request
 });
 
 export const PUT = withApiRoute("admin.email-templates.put", async (req: Request) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(["ADMIN"]);
   if (error) return error;
 
   const body = await req.json();
@@ -37,6 +38,15 @@ export const PUT = withApiRoute("admin.email-templates.put", async (req: Request
       subject: parsed.data.subject,
       body: parsed.data.body,
     },
+  });
+
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "EMAIL_TEMPLATE_UPDATED",
+    entityType: "EmailTemplate",
+    entityId: template.type,
+    metadata: { subject: template.subject },
+    ipAddress: getIpFromRequest(req),
   });
 
   return apiResponse(template);

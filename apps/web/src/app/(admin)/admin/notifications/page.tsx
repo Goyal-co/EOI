@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Card, Badge, Button, useToast, EmptyState, LoadingSkeleton, PageHeader,
 } from "@goyal/ui";
 import { Bell, CheckCheck, Mail, MailOpen } from "lucide-react";
 import { useNotifications, useMarkNotificationsRead } from "@/lib/hooks";
 import { AnnouncementNotificationBody } from "@/components/announcement-notification-body";
+import { adminNotificationHref } from "@/lib/admin-notification-href";
 
 interface Notification {
   id: string;
@@ -25,6 +27,7 @@ interface NotificationsData {
 }
 
 export default function AdminNotificationsPage() {
+  const router = useRouter();
   const { data, isLoading } = useNotifications();
   const markRead = useMarkNotificationsRead();
   const { addToast } = useToast();
@@ -99,10 +102,26 @@ export default function AdminNotificationsPage() {
         />
       ) : (
         <div className="space-y-3">
-          {filtered.map((notif) => (
+          {filtered.map((notif) => {
+            const href = adminNotificationHref(notif);
+            return (
             <Card
               key={notif.id}
-              className={`p-4 transition-colors ${!notif.read ? "border-l-4 border-l-[#2563EB] bg-blue-50/30" : ""}`}
+              className={`p-4 transition-colors ${!notif.read ? "border-l-4 border-l-[#2563EB] bg-blue-50/30" : ""} ${href ? "cursor-pointer hover:border-navy/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30" : ""}`}
+              role={href ? "link" : undefined}
+              tabIndex={href ? 0 : undefined}
+              onKeyDown={(event) => {
+                if (!href || event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  if (!notif.read) void handleMarkRead(notif.id);
+                  router.push(href);
+                }
+              }}
+              onClick={() => {
+                if (!notif.read) void handleMarkRead(notif.id);
+                if (href) router.push(href);
+              }}
             >
               <div className="flex items-start gap-3">
                 <div className={`mt-0.5 rounded-lg p-2 ${!notif.read ? "bg-[#E8F0FE]" : "bg-blue-50"}`}>
@@ -126,13 +145,21 @@ export default function AdminNotificationsPage() {
                   </p>
                 </div>
                 {!notif.read && (
-                  <Button variant="ghost" size="sm" onClick={() => handleMarkRead(notif.id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void handleMarkRead(notif.id);
+                    }}
+                  >
                     <Bell className="h-4 w-4" /> Mark Read
                   </Button>
                 )}
               </div>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

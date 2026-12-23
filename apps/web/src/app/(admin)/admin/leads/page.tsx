@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@goyal/ui";
 import { Trash2 } from "lucide-react";
 import { useAdminProjects, useAdminCPs } from "@/lib/hooks";
+import { useAdminRole } from "@/lib/use-admin-role";
 
 interface Project { id: string; name: string }
 interface CP { id: string; name: string }
@@ -32,6 +33,7 @@ interface IdentityRow {
   latestCp: string | null;
   latestTeamMember: string | null;
   latestJourneyStatus: string | null;
+  latestIntentType?: string | null;
   latestSiteVisitStatus: string | null;
   createdAt: string;
 }
@@ -138,33 +140,47 @@ function formatWhen(iso: string) {
 function AdminLeadsContent() {
   const qc = useQueryClient();
   const { addToast } = useToast();
+  const { canDelete } = useAdminRole();
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState({
-    projectId: "",
-    cpId: "",
+    projectId: searchParams.get("projectId") || "",
+    cpId: searchParams.get("cpId") || "",
+    intent: searchParams.get("intent") || "",
+    journey: searchParams.get("journey") || "",
     q: searchParams.get("q") || searchParams.get("search") || "",
   });
+  const autoOpenedQuery = useRef<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<IdentityRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string>("ALL");
 
   useEffect(() => {
-    const q = searchParams.get("q") || searchParams.get("search");
-    if (q) setFilters((f) => ({ ...f, q }));
+    setFilters({
+      projectId: searchParams.get("projectId") || "",
+      cpId: searchParams.get("cpId") || "",
+      intent: searchParams.get("intent") || "",
+      journey: searchParams.get("journey") || "",
+      q: searchParams.get("q") || searchParams.get("search") || "",
+    });
+    const id = searchParams.get("id");
+    if (id) setSelectedId(id);
   }, [searchParams]);
 
   const params = useMemo(() => {
     const p = new URLSearchParams();
     if (filters.projectId) p.set("projectId", filters.projectId);
     if (filters.cpId) p.set("cpId", filters.cpId);
+    if (filters.intent) p.set("intent", filters.intent);
+    if (filters.journey) p.set("journey", filters.journey);
     if (filters.q.trim()) p.set("q", filters.q.trim());
     return p.toString();
   }, [filters]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "lead-identities", params],
     queryFn: () => fetchJson<IdentityRow[]>(`/api/admin/lead-identities?${params}`),
+    placeholderData: (previous) => previous,
   });
 
   const { data: detail, isLoading: detailLoading } = useQuery({
@@ -179,15 +195,18 @@ function AdminLeadsContent() {
   const projects = (projectsData as Project[]) || [];
   const cps = (cpsData as CP[]) || [];
 
-  // Auto-open history when deep-linked with a single Lead ID match
+  // Auto-open history once for a deep-linked Lead ID. Closing it must stay closed.
   useEffect(() => {
-    if (!filters.q.trim() || !rows.length || selectedId) return;
-    const exact = rows.find(
-      (r) => r.leadId.toLowerCase() === filters.q.trim().toLowerCase(),
-    );
-    if (exact) setSelectedId(exact.id);
-    else if (rows.length === 1) setSelectedId(rows[0].id);
-  }, [rows, filters.q, selectedId]);
+    const q = filters.q.trim().toLowerCase();
+    if (!q || !rows.length || autoOpenedQuery.current === q) return;
+    const deepLinked = (searchParams.get("q") || searchParams.get("search") || "").trim().toLowerCase();
+    if (deepLinked !== q) return;
+    const exact = rows.find((r) => r.leadId.toLowerCase() === q || r.id.toLowerCase() === q);
+    const match = exact || (rows.length === 1 ? rows[0] : null);
+    if (!match) return;
+    autoOpenedQuery.current = q;
+    setSelectedId(match.id);
+  }, [rows, filters.q, searchParams]);
 
   const filteredTimeline = useMemo(() => {
     if (!detail?.timeline) return [];
@@ -256,6 +275,44 @@ function AdminLeadsContent() {
         ]}
         className="min-w-[180px]"
       />
+      <Select
+        label="Type"
+        value={filters.intent}
+        onChange={(e) => setFilters({ ...filters, intent: e.target.value })}
+        options={[
+          { value: "", label: "All types" },
+          { value: "EOI", label: "EOI" },
+          { value: "LEAD_ONLY", label: "Lead only" },
+        ]}
+        className="min-w-[150px]"
+      />
+      <Select
+        label="Status"
+        value={filters.journey}
+        onChange={(e) => setFilters({ ...filters, journey: e.target.value })}
+        options={[
+          { value: "", label: "All statuses" },
+          { value: "CONFIRMATION_PENDING", label: "Confirmation pending" },
+          { value: "LEAD_CONFIRMED", label: "Lead confirmed" },
+          { value: "ACTIVE", label: "Active" },
+          { value: "DRAFT", label: "Draft" },
+          { value: "SUBMITTED", label: "Submitted" },
+          { value: "CORRECTION_PENDING", label: "Correction pending" },
+          { value: "APPROVED", label: "Approved" },
+          { value: "BOOKED", label: "Booked" },
+          { value: "REJECTED", label: "Rejected" },
+        ]}
+        className="min-w-[180px]"
+      />
+      {(filters.projectId || filters.cpId || filters.intent || filters.journey || filters.q.trim()) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setFilters({ projectId: "", cpId: "", intent: "", journey: "", q: "" })}
+        >
+          Clear filters
+        </Button>
+      )}
     </div>
   );
 
@@ -266,9 +323,24 @@ function AdminLeadsContent() {
         description="Open any lead to see full history — punches, CPs, site visits, and bookings"
       />
 
+      {isError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span>Leads could not be loaded.</span>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>Try again</Button>
+        </div>
+      )}
+
       <DataTable
         columns={[
           { key: "leadId", header: "Lead ID" },
+          {
+            key: "latestIntentType",
+            header: "Type",
+            render: (row) =>
+              (row as IdentityRow).latestIntentType
+                ? <StatusBadge status={(row as IdentityRow).latestIntentType!} />
+                : "—",
+          },
           { key: "customerName", header: "Customer" },
           { key: "primaryPhone", header: "Mobile" },
           { key: "primaryEmail", header: "Email" },
@@ -320,19 +392,23 @@ function AdminLeadsContent() {
                 >
                   View history
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setDeleteTarget(row as IdentityRow)}
-                >
-                  <Trash2 className="h-4 w-4 text-red-500" />
-                </Button>
+                {canDelete && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Delete lead"
+                    aria-label={`Delete lead ${(row as IdentityRow).leadId}`}
+                    onClick={() => setDeleteTarget(row as IdentityRow)}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-500" />
+                  </Button>
+                )}
               </div>
             ),
           },
         ]}
         data={rows}
-        loading={isLoading}
+        loading={isLoading && rows.length === 0}
         filters={filterBar}
         emptyTitle="No lead identities found"
         emptyDescription="Try adjusting your filters or wait for channel partners to register leads."

@@ -115,6 +115,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             });
             return null;
           }
+        } else if (portal === "admin") {
+          if (user.role !== "ADMIN" && user.role !== "CP_MANAGER") {
+            authWarn("login failed: wrong portal for role", {
+              portal,
+              email: redactEmail(email),
+              role: user.role,
+            });
+            return null;
+          }
         } else if (portal && expectedRole[portal] && user.role !== expectedRole[portal]) {
           authWarn("login failed: wrong portal for role", {
             portal,
@@ -384,6 +393,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.customerId = user.customerId;
         token.teamMemberId = user.teamMemberId;
         token.jobRole = user.jobRole;
+      }
+
+      if (
+        process.env.NEXT_RUNTIME !== "edge"
+        && token.id
+        && (token.role === "ADMIN" || token.role === "CP_MANAGER")
+      ) {
+        const staff = await prisma.user.findUnique({
+          where: { id: token.id as string },
+          select: { status: true, role: true, name: true },
+        });
+        if (staff) {
+          token.status = staff.status;
+          token.role = staff.role as UserRole;
+          if (staff.name) token.name = staff.name;
+        } else {
+          token.status = "INACTIVE";
+        }
       }
 
       if (

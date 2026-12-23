@@ -156,6 +156,24 @@ async function main() {
       },
     });
 
+    const publicLeadId = lead.leadId || "LD-DEMO-AMIT01";
+    const identity = await prisma.leadIdentity.upsert({
+      where: { leadId: publicLeadId },
+      update: {
+        primaryPhone: "9876543210",
+        primaryEmail: "amit.patel@example.com",
+      },
+      create: {
+        leadId: publicLeadId,
+        primaryPhone: "9876543210",
+        primaryEmail: "amit.patel@example.com",
+      },
+    });
+    await prisma.lead.update({
+      where: { id: lead.id },
+      data: { leadId: publicLeadId, identityId: identity.id },
+    });
+
     const demoFormData = {
       personal: {
         fullName: "Amit Patel",

@@ -114,7 +114,12 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
       const res = await fetch(`/api/admin/eois/${eoi.id}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: actionModal, reason: reason || undefined, remarks: remarks || undefined }),
+        body: JSON.stringify({
+          action: actionModal,
+          reason: reason.trim() || undefined,
+          remarks: remarks.trim() || undefined,
+          expectedStatus: eoi.status,
+        }),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -167,7 +172,9 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-2">
                 <StatusBadge status={eoi.status} />
-                {eoi.journeyStatus && <StatusBadge status={eoi.journeyStatus} />}
+                {eoi.journeyStatus && eoi.journeyStatus !== eoi.status && (
+                  <StatusBadge status={eoi.journeyStatus} />
+                )}
                 {eoi.filledBy === "CP" && (
                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
                     CP-submitted
@@ -233,7 +240,15 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
                 {eoi.filledBy === "CP" ? "Required documents" : "Cheque"}
               </h4>
               <div className="flex flex-wrap items-center gap-2 mb-3">
-                <StatusBadge status={eoi.chequeDoc || eoi.chequeUploaded ? "APPROVED" : "PENDING"} />
+                <StatusBadge
+                  status={
+                    eoi.chequeDoc || eoi.chequeUploaded
+                      ? "CHEQUE_UPLOADED"
+                      : isPending || eoi.status === "CORRECTION_REQUESTED"
+                        ? "CHEQUE_MISSING"
+                        : "CHEQUE_NOT_REQUIRED"
+                  }
+                />
                 {(eoi.chequeNumber || bankDetails?.chequeNumber) ? (
                   <span className="text-sm text-foreground">#{String(eoi.chequeNumber || bankDetails?.chequeNumber)}</span>
                 ) : null}
@@ -252,6 +267,43 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
               </div>
             </div>
 
+            {(eoi.adminRemarks || eoi.rejectionReason) && (
+              <div className="rounded-lg border border-border p-4 space-y-2 text-sm">
+                {eoi.adminRemarks && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Admin remarks</p>
+                    <p className="mt-1 text-foreground">{eoi.adminRemarks}</p>
+                  </div>
+                )}
+                {eoi.rejectionReason && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Rejection / correction reason</p>
+                    <p className="mt-1 text-foreground">{eoi.rejectionReason}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(eoi.approvalActions?.length ?? 0) > 0 && (
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Approval history</h4>
+                <div className="space-y-2">
+                  {eoi.approvalActions!.map((action) => (
+                    <div key={action.id} className="rounded-lg border border-border p-3 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <StatusBadge status={action.action} />
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(action.createdAt).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      {action.reason && <p className="mt-1 text-foreground">{action.reason}</p>}
+                      {action.remarks && <p className="mt-1 text-muted-foreground">{action.remarks}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {(eoi.documents?.length ?? 0) > 0 && (
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Documents</h4>
@@ -262,7 +314,13 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
                         <p className="text-sm font-medium text-foreground">{doc.type}</p>
                         <p className="text-xs text-muted-foreground">{doc.fileName}</p>
                       </div>
-                      <Button variant="ghost" size="sm" onClick={() => openDocumentPreview(doc.id)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openDocumentPreview(doc.id)}
+                        aria-label={`Open ${doc.fileName}`}
+                        title="Open document"
+                      >
                         <ExternalLink className="h-4 w-4" />
                       </Button>
                     </div>

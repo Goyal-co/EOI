@@ -1,4 +1,4 @@
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { prisma } from "@goyal/db";
 import { decryptFormData } from "@/lib/services/form-data-pii";
 import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
@@ -9,7 +9,7 @@ export const POST = withApiRoute("admin.eois.id.reveal-pii.post", async (req: Re
   const limited = await rateLimitAsync(`reveal-pii:${ip}`, 20, 60 * 60 * 1000);
   if (!limited.ok) return apiError("Too many requests. Try again later.", 429);
 
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
 
   const { id } = await params;

@@ -290,7 +290,7 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
       });
 
       const admins = await prisma.user.findMany({
-        where: { role: "ADMIN", status: "ACTIVE" },
+        where: { role: { in: ["ADMIN", "CP_MANAGER"] }, status: "ACTIVE" },
         select: { id: true, email: true },
       });
       for (const admin of admins) {

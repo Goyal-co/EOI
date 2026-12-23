@@ -1,10 +1,21 @@
 export const UserRole = {
   ADMIN: "ADMIN",
+  CP_MANAGER: "CP_MANAGER",
   CHANNEL_PARTNER: "CHANNEL_PARTNER",
   CP_TEAM_MEMBER: "CP_TEAM_MEMBER",
   CUSTOMER: "CUSTOMER",
 } as const;
 export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
+export const ADMIN_STAFF_ROLES: UserRole[] = ["ADMIN", "CP_MANAGER"];
+
+export function isAdminStaff(role?: string | null): boolean {
+  return role === "ADMIN" || role === "CP_MANAGER";
+}
+
+export function isFullAdmin(role?: string | null): boolean {
+  return role === "ADMIN";
+}
 
 export const UserStatus = {
   ACTIVE: "ACTIVE",

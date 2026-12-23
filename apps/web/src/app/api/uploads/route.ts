@@ -18,7 +18,7 @@ export const POST = withApiRoute("uploads.create", async (req: Request) => {
 
   const role = session!.user.role as UserRole;
   const ip = getClientIp(req);
-  const isAdmin = role === "ADMIN";
+  const isAdmin = role === "ADMIN" || role === "CP_MANAGER";
   const limited = await rateLimitAsync(
     isAdmin ? `upload:admin:${session!.user.id}` : `upload:${ip}`,
     isAdmin ? ADMIN_UPLOAD_LIMIT : DEFAULT_UPLOAD_LIMIT,

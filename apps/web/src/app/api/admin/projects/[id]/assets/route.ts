@@ -6,7 +6,8 @@ import {
   PROJECT_LOCATION_WIDTH,
   projectAssetSchema,
 } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { DocumentService } from "@/lib/services/document";
 import { logServerWarn } from "@/lib/server-log";
 import { imageSize } from "image-size";
@@ -27,7 +28,7 @@ async function readActualImageDimensions(fileUrl: string) {
 }
 
 export const GET = withApiRoute("admin.project-assets.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -39,7 +40,7 @@ export const GET = withApiRoute("admin.project-assets.get", async (_req: Request
 });
 
 export const POST = withApiRoute("admin.project-assets.create", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -104,11 +105,20 @@ export const POST = withApiRoute("admin.project-assets.create", async (req: Requ
     });
   }
 
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROJECT_ASSET_ADDED",
+    entityType: "Project",
+    entityId: id,
+    metadata: { assetId: asset.id, type: asset.type, fileName: asset.fileName },
+    ipAddress: getIpFromRequest(req),
+  });
+
   return apiResponse(asset, 201);
 });
 
 export const DELETE = withApiRoute("admin.project-assets.delete", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(["ADMIN"]);
   if (error) return error;
   const { id } = await params;
 
@@ -147,5 +157,13 @@ export const DELETE = withApiRoute("admin.project-assets.delete", async (req: Re
   }
 
   await prisma.projectAsset.delete({ where: { id: assetId } });
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROJECT_ASSET_DELETED",
+    entityType: "Project",
+    entityId: id,
+    metadata: { assetId, type: asset.type, fileName: asset.fileName },
+    ipAddress: getIpFromRequest(req),
+  });
   return apiResponse({ success: true });
 });

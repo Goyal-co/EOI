@@ -208,6 +208,10 @@ export function getAdminLoginUrl(): string {
   return `${getAdminBaseUrl()}/login`;
 }
 
+export function getAdminResetPasswordUrl(token: string): string {
+  return `${getAdminBaseUrl()}/reset-password/${encodeURIComponent(token)}`;
+}
+
 export function getAdminLeadsUrl(query?: string): string {
   const base = getAdminPublicUrl("/admin/leads");
   if (!query) return base;

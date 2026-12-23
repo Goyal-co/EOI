@@ -139,8 +139,8 @@ function PartnerLeadsContent() {
   useEffect(() => {
     const status = searchParams.get("status");
     if (!status) return;
-    // ACTIVE / CONFIRMATION_PENDING are admin-only — ignore in partner filters
-    if (status === "ACTIVE" || status === "CONFIRMATION_PENDING") {
+    // CONFIRMATION_PENDING is admin-only — ignore in partner filters
+    if (status === "CONFIRMATION_PENDING") {
       setStatusFilter("");
       return;
     }
@@ -406,6 +406,7 @@ function PartnerLeadsContent() {
               onChange={(e) => setStatusFilter(e.target.value)}
               options={[
                 { value: "", label: "All Statuses" },
+                { value: "ACTIVE", label: "Punched" },
                 { value: "DRAFT", label: "Draft" },
                 { value: "SUBMITTED", label: "Submitted" },
                 { value: "APPROVED", label: "Approved" },
@@ -626,7 +627,7 @@ function PartnerLeadsContent() {
           { key: "createdAt", header: "Date", render: (row) => formatDate(row.createdAt) },
         ]}
         data={leads}
-        loading={isLoading}
+        loading={isLoading && leads.length === 0}
         emptyTitle="No leads yet"
         emptyDescription="Submit an EOI to register your first lead"
         onRowClick={openLead}

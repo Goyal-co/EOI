@@ -133,7 +133,7 @@ export class EOIEngine {
       (targetStatus === "SUBMITTED" || targetStatus === "UNDER_REVIEW")
       && !["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CORRECTION_REQUESTED", "CLOSED"].includes(eoi.status)
     ) {
-      const admins = await prisma.user.findMany({ where: { role: "ADMIN" } });
+      const admins = await prisma.user.findMany({ where: { role: { in: ["ADMIN", "CP_MANAGER"] } } });
       for (const admin of admins) {
         await NotificationService.notifyEOISubmitted({
           adminUserId: admin.id,

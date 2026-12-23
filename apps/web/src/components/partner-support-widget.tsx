@@ -46,7 +46,7 @@ interface PartnerSupportWidgetProps {
 
 function hasPartnerFormModalOpen() {
   // @goyal/ui Modal overlay — punch lead / EOI / other form dialogs.
-  return Boolean(document.querySelector(".fixed.inset-0.z-\\[200\\]"));
+  return Boolean(document.querySelector('.fixed.inset-0.z-\\[200\\], [role="dialog"][aria-modal="true"]'));
 }
 
 export function PartnerSupportWidget({ open: controlledOpen, onOpenChange }: PartnerSupportWidgetProps) {

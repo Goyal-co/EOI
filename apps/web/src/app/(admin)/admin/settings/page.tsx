@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   Card, CardHeader, CardTitle, CardContent, Button, Input, Select, useToast, LoadingSkeleton, PageHeader, FormField,
@@ -8,7 +9,8 @@ import {
 import { User, Bell, FileText, Shield, Lock } from "lucide-react";
 
 export default function AdminSettingsPage() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  const router = useRouter();
   const { addToast } = useToast();
   const [loading, setLoading] = useState(true);
 
@@ -48,12 +50,26 @@ export default function AdminSettingsPage() {
   });
 
   const [saving, setSaving] = useState<string | null>(null);
-  const [admins, setAdmins] = useState<Array<{ id: string; name: string; email: string; status: string }>>([]);
+  const [admins, setAdmins] = useState<Array<{ id: string; name: string; email: string; status: string; role?: string }>>([]);
+  const [managers, setManagers] = useState<Array<{ id: string; name: string; email: string; status: string; role?: string }>>([]);
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "" });
+  const [managerInviteForm, setManagerInviteForm] = useState({ name: "", email: "", password: "" });
   const [templates, setTemplates] = useState<Array<{ type: string; subject: string; body: string }>>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
 
   useEffect(() => {
+    if (status === "loading") return;
+    if (session?.user?.role && session.user.role !== "ADMIN") {
+      router.replace("/admin/account");
+    }
+  }, [router, session?.user?.role, status]);
+
+  useEffect(() => {
+    if (status === "loading") return;
+    if (session?.user?.role !== "ADMIN") {
+      setLoading(false);
+      return;
+    }
     Promise.all([
       fetch("/api/admin/settings").then((r) => r.json()),
       fetch("/api/admin/users").then((r) => r.json()),
@@ -64,13 +80,15 @@ export default function AdminSettingsPage() {
         if (data.notifications) setNotifPrefs(data.notifications);
         if (data.eoiRules) setEoiRules((prev) => ({ ...prev, ...data.eoiRules }));
         if (data.permissions) setPermissions((prev) => ({ ...prev, ...data.permissions }));
-        setAdmins(users || []);
+        const staff = Array.isArray(users) ? users : [];
+        setAdmins(staff.filter((u: { role?: string }) => u.role !== "CP_MANAGER"));
+        setManagers(staff.filter((u: { role?: string }) => u.role === "CP_MANAGER"));
         setTemplates(tpls || []);
         if (tpls?.[0]) setSelectedTemplate(tpls[0].type);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [session?.user?.role, status]);
 
   const saveSection = async (section: string) => {
     setSaving(section);
@@ -104,6 +122,10 @@ export default function AdminSettingsPage() {
       setSaving(null);
     }
   };
+
+  if (session?.user?.role && session.user.role !== "ADMIN") {
+    return null;
+  }
 
   if (loading) {
     return <div className="max-w-3xl space-y-6"><LoadingSkeleton rows={8} /></div>;
@@ -380,7 +402,11 @@ export default function AdminSettingsPage() {
                       onClick={async () => {
                         setSaving(`deactivate-${admin.id}`);
                         try {
-                          const res = await fetch(`/api/admin/users/${admin.id}`, { method: "PATCH" });
+                          const res = await fetch(`/api/admin/users/${admin.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: "INACTIVE" }),
+                          });
                           if (!res.ok) throw new Error("Failed to deactivate");
                           setAdmins((prev) => prev.map((a) => a.id === admin.id ? { ...a, status: "INACTIVE" } : a));
                           addToast({ type: "success", title: "Admin deactivated" });
@@ -392,6 +418,32 @@ export default function AdminSettingsPage() {
                       }}
                     >
                       Deactivate
+                    </Button>
+                  )}
+                  {admin.status === "INACTIVE" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={saving === `activate-${admin.id}`}
+                      onClick={async () => {
+                        setSaving(`activate-${admin.id}`);
+                        try {
+                          const res = await fetch(`/api/admin/users/${admin.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: "ACTIVE" }),
+                          });
+                          if (!res.ok) throw new Error("Failed to activate");
+                          setAdmins((prev) => prev.map((a) => a.id === admin.id ? { ...a, status: "ACTIVE" } : a));
+                          addToast({ type: "success", title: "Admin activated" });
+                        } catch (e) {
+                          addToast({ type: "error", title: "Failed", message: (e as Error).message });
+                        } finally {
+                          setSaving(null);
+                        }
+                      }}
+                    >
+                      Activate
                     </Button>
                   )}
                 </div>
@@ -406,12 +458,16 @@ export default function AdminSettingsPage() {
             <Button
               loading={saving === "invite"}
               onClick={async () => {
+                if (inviteForm.name.trim().length < 2 || !inviteForm.email.includes("@") || inviteForm.password.length < 8) {
+                  addToast({ type: "error", title: "Check invite details", message: "Name, a valid email, and a password of at least 8 characters are required." });
+                  return;
+                }
                 setSaving("invite");
                 try {
                   const res = await fetch("/api/admin/users", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(inviteForm),
+                    body: JSON.stringify({ ...inviteForm, role: "ADMIN" }),
                   });
                   const data = await res.json();
                   if (!res.ok) throw new Error(data.error || "Invite failed");
@@ -426,6 +482,121 @@ export default function AdminSettingsPage() {
               }}
             >
               Invite Admin
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <User className="h-5 w-5 text-[#2563EB]" /> CP Managers
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            CP Managers sign in on the admin portal and can manage channel partners, leads, EOIs, and support. They cannot delete records or change staff and system settings.
+          </p>
+          <div className="space-y-2">
+            {managers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No CP Managers yet. Invite one to share day-to-day partner and EOI work.</p>
+            ) : null}
+            {managers.map((manager) => (
+              <div key={manager.id} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
+                <div>
+                  <p className="font-medium">{manager.name}</p>
+                  <p className="text-muted-foreground">{manager.email}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{manager.status}</span>
+                  {manager.status === "ACTIVE" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={saving === `deactivate-manager-${manager.id}`}
+                      onClick={async () => {
+                        setSaving(`deactivate-manager-${manager.id}`);
+                        try {
+                          const res = await fetch(`/api/admin/users/${manager.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: "INACTIVE" }),
+                          });
+                          if (!res.ok) throw new Error("Failed to deactivate");
+                          setManagers((prev) => prev.map((m) => m.id === manager.id ? { ...m, status: "INACTIVE" } : m));
+                          addToast({ type: "success", title: "CP Manager deactivated" });
+                        } catch (e) {
+                          addToast({ type: "error", title: "Failed", message: (e as Error).message });
+                        } finally {
+                          setSaving(null);
+                        }
+                      }}
+                    >
+                      Deactivate
+                    </Button>
+                  )}
+                  {manager.status === "INACTIVE" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={saving === `activate-manager-${manager.id}`}
+                      onClick={async () => {
+                        setSaving(`activate-manager-${manager.id}`);
+                        try {
+                          const res = await fetch(`/api/admin/users/${manager.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: "ACTIVE" }),
+                          });
+                          if (!res.ok) throw new Error("Failed to activate");
+                          setManagers((prev) => prev.map((m) => m.id === manager.id ? { ...m, status: "ACTIVE" } : m));
+                          addToast({ type: "success", title: "CP Manager activated" });
+                        } catch (e) {
+                          addToast({ type: "error", title: "Failed", message: (e as Error).message });
+                        } finally {
+                          setSaving(null);
+                        }
+                      }}
+                    >
+                      Activate
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-lg border border-border p-4 space-y-3">
+            <p className="text-sm font-medium">Invite CP Manager</p>
+            <Input label="Name" value={managerInviteForm.name} onChange={(e) => setManagerInviteForm({ ...managerInviteForm, name: e.target.value })} />
+            <Input label="Email" type="email" value={managerInviteForm.email} onChange={(e) => setManagerInviteForm({ ...managerInviteForm, email: e.target.value })} />
+            <Input label="Temporary Password" type="password" value={managerInviteForm.password} onChange={(e) => setManagerInviteForm({ ...managerInviteForm, password: e.target.value })} />
+            <Button
+              loading={saving === "invite-manager"}
+              onClick={async () => {
+                if (managerInviteForm.name.trim().length < 2 || !managerInviteForm.email.includes("@") || managerInviteForm.password.length < 8) {
+                  addToast({ type: "error", title: "Check invite details", message: "Name, a valid email, and a password of at least 8 characters are required." });
+                  return;
+                }
+                setSaving("invite-manager");
+                try {
+                  const res = await fetch("/api/admin/users", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ...managerInviteForm, role: "CP_MANAGER" }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || "Invite failed");
+                  setManagers((prev) => [data, ...prev]);
+                  setManagerInviteForm({ name: "", email: "", password: "" });
+                  addToast({ type: "success", title: "CP Manager invited" });
+                } catch (e) {
+                  addToast({ type: "error", title: "Invite failed", message: (e as Error).message });
+                } finally {
+                  setSaving(null);
+                }
+              }}
+            >
+              Invite CP Manager
             </Button>
           </div>
         </CardContent>

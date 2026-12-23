@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import {
   Button, Card, DataTable, Input, Modal, PageHeader, Select, StatusBadge, Textarea, useToast, LoadingSkeleton,
 } from "@goyal/ui";
-import { Megaphone, Paperclip, Send } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, Megaphone, Paperclip, Search, Send } from "lucide-react";
 import { useAdminProjects } from "@/lib/hooks";
+import { useAdminRole } from "@/lib/use-admin-role";
 
 interface AnnouncementRow {
   id: string;
@@ -43,15 +44,21 @@ const emptyForm = {
 
 export default function AdminCommunicationsPage() {
   const { addToast } = useToast();
+  const { canDelete } = useAdminRole();
   const { data: projects = [] } = useAdminProjects();
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<AnnouncementRow[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [viewing, setViewing] = useState<AnnouncementRow | null>(null);
   const [editing, setEditing] = useState<AnnouncementRow | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -64,10 +71,15 @@ export default function AdminCommunicationsPage() {
       addToast({ type: "error", title: "Load failed", message: e instanceof Error ? e.message : "Try again" });
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) setSearch(q);
+  }, []);
 
   const openCreate = () => {
     setEditing(null);
@@ -155,6 +167,52 @@ export default function AdminCommunicationsPage() {
     }
   };
 
+  const archive = async (id: string) => {
+    if (!confirm("Archive this announcement?")) return;
+    const res = await fetch(`/api/admin/announcements/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      addToast({ type: "error", title: "Archive failed", message: data.error });
+      return;
+    }
+    addToast({ type: "success", title: "Announcement archived" });
+    load();
+  };
+
+  const restore = async (id: string) => {
+    const res = await fetch(`/api/admin/announcements/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restore: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      addToast({ type: "error", title: "Restore failed", message: data.error });
+      return;
+    }
+    addToast({ type: "success", title: "Announcement restored", message: "It is back in Drafts and can be edited or published." });
+    load();
+  };
+
+  const processScheduled = async () => {
+    setProcessing(true);
+    try {
+      const res = await fetch("/api/admin/announcements/process-scheduled", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not process scheduled announcements");
+      addToast({
+        type: "success",
+        title: "Scheduled announcements processed",
+        message: `${data.published ?? data.processed ?? 0} announcement(s) published.`,
+      });
+      load();
+    } catch (e) {
+      addToast({ type: "error", title: "Process failed", message: e instanceof Error ? e.message : "Try again" });
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const publish = async (id: string) => {
     if (!confirm("Publish this announcement now?")) return;
     const res = await fetch(`/api/admin/announcements/${id}/publish`, { method: "POST" });
@@ -168,9 +226,19 @@ export default function AdminCommunicationsPage() {
     load();
   };
 
-  if (loading) return <LoadingSkeleton rows={6} />;
+  if (loading && !loadedOnce) return <LoadingSkeleton rows={6} />;
 
   const attachments = editing?.attachments || [];
+  const query = search.trim().toLowerCase();
+  const visibleRows = rows.filter((row) => {
+    if (statusFilter && row.status !== statusFilter) return false;
+    if (!query) return true;
+    return [row.id, row.title, row.body, row.project?.name, row.audience]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
 
   return (
     <div className="space-y-6">
@@ -178,12 +246,40 @@ export default function AdminCommunicationsPage() {
         title="Communications"
         description="Create announcements for CPs, customers, or admins with in-app and email delivery"
         actions={
-          <Button variant="gold" onClick={openCreate}>
-            <Megaphone className="h-4 w-4 mr-2" />
-            New announcement
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" loading={processing} onClick={processScheduled}>
+              Process scheduled
+            </Button>
+            <Button variant="gold" onClick={openCreate}>
+              <Megaphone className="h-4 w-4 mr-2" />
+              New announcement
+            </Button>
+          </div>
         }
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search announcements"
+            className="pl-9"
+            aria-label="Search announcements"
+          />
+        </div>
+        {["", "DRAFT", "SCHEDULED", "PUBLISHED", "ARCHIVED"].map((status) => (
+          <Button
+            key={status || "all"}
+            size="sm"
+            variant={statusFilter === status ? "default" : "outline"}
+            onClick={() => setStatusFilter(status)}
+          >
+            {status ? status.replace(/_/g, " ") : "All"}
+          </Button>
+        ))}
+      </div>
 
       <DataTable
         columns={[
@@ -194,7 +290,10 @@ export default function AdminCommunicationsPage() {
           { key: "deliveries", header: "Deliveries", render: (r: AnnouncementRow) => r._count.deliveries },
           { key: "actions", header: "", render: (r: AnnouncementRow) => (
             <div className="flex gap-2 justify-end">
-              {r.status !== "PUBLISHED" && (
+              <Button variant="ghost" size="sm" onClick={() => setViewing(r)} title="View announcement" aria-label={`View ${r.title}`}>
+                <Eye className="h-4 w-4" />
+              </Button>
+              {r.status !== "PUBLISHED" && r.status !== "ARCHIVED" && (
                 <>
                   <Button variant="outline" size="sm" onClick={() => openEdit(r)}>Edit</Button>
                   <Button variant="gold" size="sm" onClick={() => publish(r.id)}>
@@ -202,12 +301,42 @@ export default function AdminCommunicationsPage() {
                   </Button>
                 </>
               )}
+              {canDelete && r.status !== "ARCHIVED" && (
+                <Button variant="ghost" size="sm" onClick={() => archive(r.id)} title="Archive announcement" aria-label={`Archive ${r.title}`}>
+                  <Archive className="h-4 w-4 text-red-600" />
+                </Button>
+              )}
+              {canDelete && r.status === "ARCHIVED" && (
+                <Button variant="outline" size="sm" onClick={() => restore(r.id)} aria-label={`Restore ${r.title}`}>
+                  <ArchiveRestore className="h-3 w-3 mr-1" /> Restore
+                </Button>
+              )}
             </div>
           )},
         ]}
-        data={rows}
-        emptyTitle="No announcements yet."
+        data={visibleRows}
+        loading={loading && rows.length === 0}
+        emptyTitle={query || statusFilter ? "No matching announcements" : "No announcements yet."}
       />
+
+      <Modal open={!!viewing} onOpenChange={() => setViewing(null)} title={viewing?.title || "Announcement"} size="lg">
+        {viewing && (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge status={viewing.status} />
+              <span className="text-muted-foreground">{viewing.audience.replace(/_/g, " ")}</span>
+            </div>
+            <p className="whitespace-pre-wrap text-foreground">{viewing.body}</p>
+            <p className="text-xs text-muted-foreground">
+              {viewing.publishedAt
+                ? `Published ${new Date(viewing.publishedAt).toLocaleString("en-IN")}`
+                : viewing.scheduledAt
+                  ? `Scheduled ${new Date(viewing.scheduledAt).toLocaleString("en-IN")}`
+                  : "Not published"}
+            </p>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={modalOpen} onOpenChange={setModalOpen} title={editing ? "Edit announcement" : "New announcement"} size="lg">
         <div className="grid gap-4">

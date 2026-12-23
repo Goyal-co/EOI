@@ -1,10 +1,11 @@
 import { prisma } from "@goyal/db";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { DocumentService } from "@/lib/services/document";
 import { inferMimeType } from "@/lib/uploads/client-upload";
 
 export const POST = withApiRoute("admin.announcements.attachments", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const { error, session } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -45,6 +46,14 @@ export const POST = withApiRoute("admin.announcements.attachments", async (req: 
       fileSize: file.size,
       kind,
     },
+  });
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "ANNOUNCEMENT_ATTACHMENT_ADDED",
+    entityType: "EoiAnnouncement",
+    entityId: id,
+    metadata: { fileName: attachment.fileName },
+    ipAddress: getIpFromRequest(req),
   });
   return apiResponse(attachment, 201);
 });

@@ -28,7 +28,7 @@ export const GET = withApiRoute("partner.support.tickets.get", async (_req: Requ
       ticketId: ticket.id,
       readByPartnerAt: null,
       internal: false,
-      sender: { role: "ADMIN" },
+      sender: { role: { in: ["ADMIN", "CP_MANAGER"] } },
     },
     data: { readByPartnerAt: now },
   });
@@ -52,7 +52,7 @@ export const GET = withApiRoute("partner.support.tickets.get", async (_req: Requ
       attachmentName: m.attachmentName,
       attachmentSize: m.attachmentSize,
       mine: m.senderUserId === session!.user.id,
-      senderName: m.sender.name || (m.sender.role === "ADMIN" ? "Support" : "You"),
+      senderName: m.sender.name || (m.sender.role === "ADMIN" || m.sender.role === "CP_MANAGER" ? "Support" : "You"),
       senderRole: m.sender.role,
     })),
   });

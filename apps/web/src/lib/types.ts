@@ -143,6 +143,13 @@ export interface PendingEOI {
   eoiDocument?: { id: string; fileUrl: string; fileName?: string };
   adminRemarks?: string | null;
   rejectionReason?: string | null;
+  approvalActions?: Array<{
+    id: string;
+    action: string;
+    reason?: string | null;
+    remarks?: string | null;
+    createdAt: string;
+  }>;
 }
 
 export interface Notification {

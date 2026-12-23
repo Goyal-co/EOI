@@ -4,8 +4,9 @@ import {
   PARTNER_PROMO_WIDTH,
   partnerPromotionUpdateSchema,
 } from "@goyal/types";
-import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
+import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { DocumentService } from "@/lib/services/document";
+import { writeAudit, getIpFromRequest } from "@/lib/services/audit";
 import { imageSize } from "image-size";
 
 const MAX_VALIDATION_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -27,7 +28,7 @@ export const GET = withApiRoute("admin.promotions.get", async (
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -40,7 +41,7 @@ export const PATCH = withApiRoute("admin.promotions.update", async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
   if (error) return error;
   const { id } = await params;
 
@@ -116,14 +117,23 @@ export const PATCH = withApiRoute("admin.promotions.update", async (
     },
   });
 
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROMOTION_UPDATED",
+    entityType: "PartnerPromotion",
+    entityId: row.id,
+    metadata: { title: row.title, active: row.active },
+    ipAddress: getIpFromRequest(req),
+  });
+
   return apiResponse(row);
 });
 
 export const DELETE = withApiRoute("admin.promotions.delete", async (
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const { error } = await withAuth(["ADMIN"]);
+  const { error, session } = await withAuth(["ADMIN"]);
   if (error) return error;
   const { id } = await params;
 
@@ -131,5 +141,13 @@ export const DELETE = withApiRoute("admin.promotions.delete", async (
   if (!existing) return apiError("Promotion not found", 404);
 
   await prisma.partnerPromotion.delete({ where: { id } });
+  await writeAudit({
+    actorId: session!.user.id,
+    action: "PROMOTION_DELETED",
+    entityType: "PartnerPromotion",
+    entityId: id,
+    metadata: { title: existing.title },
+    ipAddress: getIpFromRequest(req),
+  });
   return apiResponse({ ok: true });
 });

@@ -80,18 +80,12 @@ export function maskFormData(formData: Record<string, unknown>): Record<string, 
   const out = { ...formData };
   const personal = out.personal as Record<string, unknown> | undefined;
   if (personal) {
-    out.personal = {
-      ...personal,
-      ...maskSection(personal, ["panNumber"], maskPAN),
-      ...maskSection(personal, ["aadhaarNumber"], maskAadhaar),
-    };
+    const maskedPersonal = maskSection(personal, ["panNumber"], maskPAN) || personal;
+    out.personal = maskSection(maskedPersonal, ["aadhaarNumber"], maskAadhaar) || maskedPersonal;
   }
   const bank = out.bankDetails as Record<string, unknown> | undefined;
   if (bank) {
-    out.bankDetails = {
-      ...bank,
-      ...maskSection(bank, ["accountNumber"], maskAccountNumber),
-    };
+    out.bankDetails = maskSection(bank, ["accountNumber"], maskAccountNumber);
   }
   return out;
 }
