@@ -93,6 +93,25 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
     );
   }
 
+  if (lead.confirmationStatus !== "PENDING") {
+    return apiError(
+      "This confirmation link is no longer active. Ask your Channel Partner to send a new confirmation.",
+      409,
+    );
+  }
+  if (!lead.customerEmail.trim()) {
+    return apiError(
+      "This confirmation link is no longer active because the lead has no customer email.",
+      409,
+    );
+  }
+  if (!["ACTIVE", "DRAFT", "CONFIRMATION_PENDING"].includes(lead.journeyStatus)) {
+    return apiError(
+      "This lead has already moved on. Contact your Channel Partner if you need to change it.",
+      409,
+    );
+  }
+
   if (action === "accept") {
     let emailSent = false;
     let tempPassword: string | undefined;
@@ -117,6 +136,10 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
         if (customer) {
           await prisma.lead.update({
             where: { id: lead.id },
+            data: { customerId: customer.id },
+          });
+          await prisma.eOI.updateMany({
+            where: { leadId: lead.id, OR: [{ customerId: null }, { customerId: customer.id }] },
             data: { customerId: customer.id },
           });
         }
@@ -243,7 +266,7 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
       success: true,
       action: "accepted",
       intentType: lead.intentType,
-      ...(isLeadOnly ? {} : { loginUrl: customerLoginUrl, passwordEmailed: !!tempPassword }),
+      ...(isLeadOnly ? {} : { loginUrl: customerLoginUrl, passwordEmailed: !!tempPassword && emailSent }),
       emailSent,
       leadId: lead.leadId,
       customerName: lead.customerName,

@@ -7,6 +7,8 @@ import {
 } from "@goyal/ui";
 import { useCustomerEOI, useCustomerDocuments } from "@/lib/hooks";
 import { customerPath, useCustomerEoiId } from "@/components/customer/project-switcher";
+import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
+import { parseProjectUnitPreferences, budgetRangesForUnit } from "@/lib/project-unit-preferences";
 import { CustomerDocumentUploads, type CustomerDocumentRecord } from "@/components/customer/customer-document-uploads";
 import {
   resolveRequiredDocumentTypes,
@@ -66,6 +68,34 @@ function CustomerEOIContent() {
     return [...CUSTOMER_EOI_DOCUMENT_TYPES];
   }, [eoi]);
 
+  const unitOptions = useMemo(() => {
+    const projectPrefs = parseProjectUnitPreferences(
+      (eoi?.project as { unitPreferences?: unknown } | undefined)?.unitPreferences,
+    );
+    const labels = projectPrefs.length
+      ? projectPrefs.map((pref) => pref.label)
+      : ["1 BHK", "2 BHK", "3 BHK", "4 BHK", "Penthouse"];
+    const current = (formData.unitPreference.preferredConfiguration || "").trim();
+    if (current && !labels.includes(current)) labels.unshift(current);
+    return labels.map((label) => ({ value: label, label }));
+  }, [eoi, formData.unitPreference.preferredConfiguration]);
+
+  const budgetOptions = useMemo(() => {
+    const projectPrefs = parseProjectUnitPreferences(
+      (eoi?.project as { unitPreferences?: unknown } | undefined)?.unitPreferences,
+    );
+    const selected = (formData.unitPreference.preferredConfiguration || "").trim();
+    const projectBudgets = budgetRangesForUnit(projectPrefs, selected);
+    const ranges = projectBudgets.length
+      ? projectBudgets
+      : projectPrefs.length
+        ? [...new Set(projectPrefs.flatMap((pref) => pref.budgetRanges))]
+        : ["Below 1 Cr", "1-2 Cr", "2-3 Cr", "3-5 Cr", "Above 5 Cr"];
+    const current = (formData.unitPreference.budgetRange || "").trim();
+    if (current && !ranges.includes(current)) ranges.unshift(current);
+    return ranges.map((range) => ({ value: range, label: range }));
+  }, [eoi, formData.unitPreference.preferredConfiguration, formData.unitPreference.budgetRange]);
+
   useEffect(() => {
     if (eoi?.formData) {
       const saved = eoi.formData as Record<string, unknown>;
@@ -83,7 +113,7 @@ function CustomerEOIContent() {
         personal: {
           ...prev.personal,
           fullName: prev.personal.fullName || lead.customerName,
-          email: prev.personal.email || lead.customerEmail,
+          email: prev.personal.email !== undefined ? prev.personal.email : (lead.customerEmail || ""),
           mobile: prev.personal.mobile || lead.customerMobile,
         },
         unitPreference: {
@@ -146,7 +176,49 @@ function CustomerEOIContent() {
     return true;
   };
 
+  const stepError = (): string | null => {
+    const value = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    if (currentStep === 0) {
+      if (value(formData.personal.fullName).length < 2) return "Enter your full name.";
+      if (!value(formData.personal.dob)) return "Enter your date of birth.";
+      if (!value(formData.personal.gender)) return "Select your gender.";
+      if (!value(formData.personal.mobile)) return "Enter your mobile number.";
+      if (!isValidMobile(normalizeMobile(value(formData.personal.mobile)))) {
+        return "Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code.";
+      }
+      const email = value(formData.personal.email);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address, for example name@email.com.";
+      if (!value(formData.personal.panNumber)) return "Enter your PAN number.";
+      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(value(formData.personal.panNumber).toUpperCase())) return "Enter a valid PAN number, for example ABCDE1234F.";
+      if (!value(formData.personal.aadhaarNumber)) return "Enter your Aadhaar number.";
+      if (!/^\d{12}$/.test(value(formData.personal.aadhaarNumber))) return "Enter a 12-digit Aadhaar number.";
+    }
+    if (currentStep === 1) {
+      if (value(formData.address.currentAddress).length < 5) return "Enter your current address.";
+      if (!value(formData.address.city)) return "Enter your city.";
+      if (!value(formData.address.state)) return "Enter your state.";
+      if (!value(formData.address.pincode)) return "Enter your pincode.";
+      if (!/^\d{6}$/.test(value(formData.address.pincode))) return "Enter a 6-digit pincode.";
+      if (!value(formData.address.occupation)) return "Enter your occupation.";
+      if (!value(formData.address.annualIncome)) return "Enter your annual income.";
+    }
+    if (currentStep === 2) {
+      if (!value(formData.unitPreference.preferredConfiguration)) return "Select a preferred configuration.";
+      if (!value(formData.unitPreference.budgetRange)) return "Enter your budget range.";
+    }
+    if (currentStep === 3) {
+      if (!value(formData.bankDetails.bankName)) return "Enter your bank name.";
+      if (!value(formData.bankDetails.accountHolderName)) return "Enter the account holder name.";
+    }
+    return null;
+  };
+
   const handleNext = async () => {
+    const missing = stepError();
+    if (missing) {
+      addToast({ type: "error", title: "Missing details", message: missing });
+      return;
+    }
     if (currentStep === DOCUMENTS_STEP) {
       const missing = getMissingRequiredDocs();
       if (missing.length > 0) {
@@ -253,7 +325,7 @@ function CustomerEOIContent() {
               { value: "OTHER", label: "Other" },
             ]} />
             <Input label="Mobile" value={formData.personal.mobile || ""} onChange={(e) => updateField("personal", "mobile", e.target.value)} required />
-            <Input label="Email" type="email" value={formData.personal.email || ""} onChange={(e) => updateField("personal", "email", e.target.value)} required />
+            <Input label="Email (optional)" type="email" value={formData.personal.email || ""} onChange={(e) => updateField("personal", "email", e.target.value)} />
             <Input label="PAN Number" value={formData.personal.panNumber || ""} onChange={(e) => updateField("personal", "panNumber", e.target.value.toUpperCase())} placeholder="ABCDE1234F" required />
             <Input label="Aadhaar Number" value={formData.personal.aadhaarNumber || ""} onChange={(e) => updateField("personal", "aadhaarNumber", e.target.value)} maxLength={12} required />
           </div>
@@ -277,20 +349,12 @@ function CustomerEOIContent() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Preferred Configuration" value={formData.unitPreference.preferredConfiguration || ""} onChange={(e) => updateField("unitPreference", "preferredConfiguration", e.target.value)} options={[
               { value: "", label: "Select configuration" },
-              { value: "1 BHK", label: "1 BHK" },
-              { value: "2 BHK", label: "2 BHK" },
-              { value: "3 BHK", label: "3 BHK" },
-              { value: "4 BHK", label: "4 BHK" },
-              { value: "Penthouse", label: "Penthouse" },
+              ...unitOptions,
             ]} />
             <Input label="Preferred Tower" value={formData.unitPreference.preferredTower || ""} onChange={(e) => updateField("unitPreference", "preferredTower", e.target.value)} />
             <Select label="Budget Range" value={formData.unitPreference.budgetRange || ""} onChange={(e) => updateField("unitPreference", "budgetRange", e.target.value)} options={[
               { value: "", label: "Select budget" },
-              { value: "Below 1 Cr", label: "Below ₹1 Cr" },
-              { value: "1-2 Cr", label: "₹1–2 Cr" },
-              { value: "2-3 Cr", label: "₹2–3 Cr" },
-              { value: "3-5 Cr", label: "₹3–5 Cr" },
-              { value: "Above 5 Cr", label: "Above ₹5 Cr" },
+              ...budgetOptions,
             ]} />
             <div className="sm:col-span-2">
               <Textarea label="Additional Notes" value={formData.unitPreference.additionalNotes || ""} onChange={(e) => updateField("unitPreference", "additionalNotes", e.target.value)} />
@@ -332,10 +396,10 @@ function CustomerEOIContent() {
                 </h3>
                 <div className="rounded-lg bg-blue-50 p-4 grid grid-cols-2 gap-2">
                   {Object.entries(formData[section]).map(([key, value]) => (
-                    value ? (
+                    typeof value === "string" && value.trim() ? (
                       <div key={key}>
                         <span className="text-muted-foreground capitalize">{key.replace(/([A-Z])/g, " $1")}: </span>
-                        <span className="text-foreground">{String(value)}</span>
+                        <span className="text-foreground">{value}</span>
                       </div>
                     ) : null
                   ))}

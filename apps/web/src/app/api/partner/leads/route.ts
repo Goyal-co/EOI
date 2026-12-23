@@ -12,6 +12,7 @@ import {
   evaluateIdentityLock,
   getIdentityPunchContext,
   batchResolvePartnerLockStates,
+  resolvePartnerLockState,
 } from "@/lib/leads/identity-context";
 import { customerEmailOrClauses, optionalCustomerEmail, recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
@@ -142,21 +143,31 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
 
   const createdAtFilter: { gte?: Date; lte?: Date } = {};
   if (fromDate) {
-    const from = new Date(fromDate);
-    from.setHours(0, 0, 0, 0);
-    createdAtFilter.gte = from;
+    const from = new Date(fromDate.includes("T") ? fromDate : `${fromDate}T00:00:00`);
+    if (!Number.isNaN(from.getTime())) {
+      from.setHours(0, 0, 0, 0);
+      createdAtFilter.gte = from;
+    }
   }
   if (toDate) {
-    const to = new Date(toDate);
-    to.setHours(23, 59, 59, 999);
-    createdAtFilter.lte = to;
+    const to = new Date(toDate.includes("T") ? toDate : `${toDate}T00:00:00`);
+    if (!Number.isNaN(to.getTime())) {
+      to.setHours(23, 59, 59, 999);
+      createdAtFilter.lte = to;
+    }
   }
 
   const where = {
     cpId,
     ...memberScope,
     ...(projectId ? { projectId } : {}),
-    ...(status ? { journeyStatus: status as never } : {}),
+    ...(status === "ACTIVE" || status === "PUNCHED"
+      ? { journeyStatus: { in: ["ACTIVE", "DRAFT"] as never } }
+      : status && ["CONFIRMATION_PENDING", "DRAFT", "SUBMITTED", "APPROVED", "BOOKED", "REJECTED", "CORRECTION_PENDING", "LEAD_CONFIRMED"].includes(status)
+        ? { journeyStatus: status as never }
+        : status
+          ? { id: "__invalid_status__" }
+          : {}),
     ...(intentType === "EOI" || intentType === "LEAD_ONLY"
       ? { intentType: intentType as "EOI" | "LEAD_ONLY" }
       : {}),
@@ -165,11 +176,15 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
     ...(Object.keys(createdAtFilter).length ? { createdAt: createdAtFilter } : {}),
     ...(search
       ? {
-          OR: [
-            { customerName: { contains: search, mode: "insensitive" as const } },
-            { customerEmail: { contains: search, mode: "insensitive" as const } },
-            { customerMobile: { contains: search } },
-            { leadId: { contains: search, mode: "insensitive" as const } },
+          AND: [
+            {
+              OR: [
+                { customerName: { contains: search, mode: "insensitive" as const } },
+                { customerEmail: { contains: search, mode: "insensitive" as const } },
+                { customerMobile: { contains: search } },
+                { leadId: { contains: search, mode: "insensitive" as const } },
+              ],
+            },
           ],
         }
       : {}),
@@ -243,9 +258,12 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
     const sameIdentity = (candidate: {
       customerMobile: string;
       customerEmail: string;
-    }) =>
-      candidate.customerMobile === lead.customerMobile
-      || candidate.customerEmail.toLowerCase() === lead.customerEmail.toLowerCase();
+    }) => {
+      const leadEmail = (lead.customerEmail || "").trim().toLowerCase();
+      const candidateEmail = (candidate.customerEmail || "").trim().toLowerCase();
+      return candidate.customerMobile === lead.customerMobile
+        || Boolean(leadEmail && candidateEmail && candidateEmail === leadEmail);
+    };
     const existingProjectIds = new Set(
       cpIdentityLeads
         .filter(sameIdentity)
@@ -277,18 +295,19 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
         action: project.eoiStatus === "OPEN" ? "EOI" : "LEAD_ONLY",
       }));
 
-    const lockKey = `${normalizeMobile(lead.customerMobile)}|${lead.customerEmail.trim().toLowerCase()}`;
-    const lock = lockCache.get(lockKey)!;
+    const lockKey = `${normalizeMobile(lead.customerMobile)}|${(lead.customerEmail || "").trim().toLowerCase()}`;
+    const lock = lockCache.get(lockKey);
 
+    const { inviteToken: _inviteToken, ...visibleLead } = lead;
     return {
-      ...lead,
-      lockStatus: lock.lockStatus,
-      isActiveLockHolder: lock.isActiveLockHolder,
-      lockExpiresAt: lock.lockExpiresAt,
-      lockDaysRemaining: lock.lockDaysRemaining,
-      cooldownExpiresAt: lock.cooldownExpiresAt,
-      cooldownDaysRemaining: lock.cooldownDaysRemaining,
-      canActivate: lock.canActivate,
+      ...visibleLead,
+      lockStatus: lock?.lockStatus ?? "NONE",
+      isActiveLockHolder: lock?.isActiveLockHolder ?? false,
+      lockExpiresAt: lock?.lockExpiresAt ?? null,
+      lockDaysRemaining: lock?.lockDaysRemaining ?? 0,
+      cooldownExpiresAt: lock?.cooldownExpiresAt ?? null,
+      cooldownDaysRemaining: lock?.cooldownDaysRemaining ?? 0,
+      canActivate: lock?.canActivate ?? false,
       availableProjects,
       mappedProjects,
       siteVisitHistory: [] as Array<{
@@ -395,7 +414,7 @@ async function postPartnerLead(req: Request) {
   const [project, access] = await Promise.all([
     prisma.project.findUnique({
       where: { id: parsed.data.projectId },
-      select: { eoiStatus: true, eoiFormFiller: true, name: true, location: true, unitPreferences: true },
+      select: { eoiStatus: true, eoiFormFiller: true, name: true, location: true, unitPreferences: true, status: true },
     }),
     prisma.cPProjectAccess.findUnique({
       where: { cpId_projectId: { cpId, projectId: parsed.data.projectId } },
@@ -404,6 +423,9 @@ async function postPartnerLead(req: Request) {
   ]);
   if (!project) return apiError("This project was not found. Refresh the projects page and try again.", 404);
   if (!access) return apiError("You do not have access to this project. Ask admin to assign it to your partner account.", 403);
+  if (project.status === "INACTIVE") {
+    return apiError("This project is inactive. Choose an active project before punching this lead.", 400);
+  }
 
   let intentType = parsed.data.intentType ?? (project.eoiStatus === "CLOSED" ? "LEAD_ONLY" : "EOI");
 
@@ -500,20 +522,37 @@ async function postPartnerLead(req: Request) {
   // Notify the customer only when an email was provided. The lead itself is always punched.
   const sendConfirmation = !submitAsCpEoi && Boolean(email) && (await isCpConfirmationFlowEnabled());
 
-  if ((!isLeadOnly && sendConfirmation) || submitAsCpEoi) {
-    if (parseProjectUnitPreferences(project.unitPreferences).length > 0 && !(parsed.data.configuration || "").trim()) {
-      return apiError("Select a unit preference before sending confirmation or submitting EOI documents.");
-    }
-    if (!scope.teamMemberId && !(parsed.data.teamMemberId || parsed.data.fosName || "").trim()) {
-      return apiError("Enter the FOS / team member name before sending confirmation or submitting EOI documents.");
-    }
-  }
-
   let lead;
   let lockExpiresAtIso: string | null = null;
   let lockDaysRemaining = 0;
   try {
-    if (existingLead) {
+    const renewExisting = Boolean(existingLead && parsed.data.reactivate);
+    if (renewExisting && existingLead) {
+      const renewLock = await resolvePartnerLockState({ cpId, mobile, email });
+      if (!renewLock.canActivate) {
+        throw new LeadCreateConflict(
+          "This lead cannot be activated right now. Wait until its lock expires, then try Activate again.",
+          "DUPLICATE_LEAD",
+        );
+      }
+      const previous = await prisma.lead.findUnique({
+        where: { id: existingLead.id },
+        select: { journeyStatus: true, eoi: { select: { status: true } } },
+      });
+      if (
+        previous
+        && (
+          ["SUBMITTED", "APPROVED", "BOOKED", "CORRECTION_PENDING"].includes(previous.journeyStatus)
+          || (previous.eoi && !["PENDING_SUBMISSION", "DRAFT"].includes(previous.eoi.status))
+        )
+      ) {
+        throw new LeadCreateConflict(
+          "This lead has already moved past punch. Open My Leads to continue it.",
+          "DUPLICATE_LEAD",
+        );
+      }
+    }
+    if (existingLead && !renewExisting) {
       throw new LeadCreateConflict(
         "This customer is already registered on this project. Open the lead to punch another project.",
         "DUPLICATE_LEAD",
@@ -542,7 +581,37 @@ async function postPartnerLead(req: Request) {
       projectName: project.name,
     });
 
-    const createdLead = await prisma.lead.create({
+    const createdLead = renewExisting && existingLead
+      ? await prisma.lead.update({
+        where: { id: existingLead.id },
+        data: {
+          customerName: parsed.data.customerName,
+          customerEmail: email,
+          customerMobile: mobile,
+          configuration: parsed.data.configuration || null,
+          fosName: teamAssignment.fosName,
+          teamMemberId: teamAssignment.teamMemberId,
+          budget: parsed.data.budget,
+          city: parsed.data.city,
+          notes: parsed.data.notes,
+          intentType,
+          journeyStatus: sendConfirmation ? "CONFIRMATION_PENDING" : "ACTIVE",
+          confirmationStatus: sendConfirmation ? "PENDING" : null,
+          confirmationSentAt: sendConfirmation ? new Date() : null,
+          confirmationRespondedAt: null,
+          customerId: null,
+          leadStatus: "LEAD_REGISTERED",
+          inviteToken,
+          inviteExpiresAt,
+          createdAt: new Date(),
+        },
+        include: {
+          project: { select: { id: true, name: true, location: true, eoiStatus: true } },
+          cp: { select: { companyName: true, mobile: true, user: { select: { name: true } } } },
+          eoi: { select: { id: true } },
+        },
+      })
+      : await prisma.lead.create({
       data: {
         leadId: identity.publicLeadId,
         identityId: identity.identityId,
@@ -558,11 +627,7 @@ async function postPartnerLead(req: Request) {
         city: parsed.data.city,
         notes: parsed.data.notes,
         intentType,
-        journeyStatus: submitAsCpEoi
-          ? "DRAFT"
-          : sendConfirmation
-            ? "CONFIRMATION_PENDING"
-            : "ACTIVE",
+        journeyStatus: sendConfirmation ? "CONFIRMATION_PENDING" : "ACTIVE",
         confirmationStatus: sendConfirmation ? "PENDING" : null,
         confirmationSentAt: sendConfirmation ? new Date() : null,
         leadStatus: "LEAD_REGISTERED",
@@ -646,6 +711,37 @@ async function postPartnerLead(req: Request) {
     });
 
     lead = createdLead;
+    if (renewExisting && !isLeadOnly) {
+      const eoi = createdLead.eoi
+        ? await prisma.eOI.update({
+          where: { id: createdLead.eoi.id },
+          data: {
+            status: "PENDING_SUBMISSION",
+            filledBy: submitAsCpEoi ? "CP" : "CUSTOMER",
+            customerId: null,
+          },
+          select: { id: true },
+        })
+        : await prisma.eOI.create({
+          data: {
+            leadId: createdLead.id,
+            cpId,
+            projectId: parsed.data.projectId,
+            status: "PENDING_SUBMISSION",
+            filledBy: submitAsCpEoi ? "CP" : "CUSTOMER",
+            formData: {
+              personal: {
+                fullName: parsed.data.customerName,
+                email,
+                mobile,
+                city: parsed.data.city,
+              },
+            },
+          },
+          select: { id: true },
+        });
+      lead = { ...createdLead, eoi };
+    }
   } catch (creationError) {
     if (isLeadCreateConflict(creationError)) {
       if (creationError.code === "DUPLICATE_LEAD") {
@@ -724,6 +820,7 @@ async function postPartnerLead(req: Request) {
     cpEoiId = lead.eoi.id;
     const eoiDocName = parsed.data.eoiDocumentFileName || "eoi-document.pdf";
     const chequeName = parsed.data.chequeDocumentFileName || "cancelled-cheque.pdf";
+    try {
     await prisma.document.createMany({
       data: [
         {
@@ -758,6 +855,71 @@ async function postPartnerLead(req: Request) {
       expectedStatus: "PENDING_SUBMISSION",
     });
     cpEoiSubmitted = true;
+    lead = {
+      ...lead,
+      journeyStatus: "SUBMITTED",
+    };
+    } catch (eoiError) {
+      console.error("[Partner leads] CP EOI submit failed after lead punch:", eoiError);
+      // The lead is already punched. Keep it registered so a retry is not blocked as a duplicate draft.
+      await prisma.lead.updateMany({
+        where: { id: lead.id, journeyStatus: "DRAFT" },
+        data: { journeyStatus: "ACTIVE" },
+      });
+      const current = await prisma.lead.findUnique({
+        where: { id: lead.id },
+        select: { journeyStatus: true },
+      });
+      if (current) {
+        lead = { ...lead, journeyStatus: current.journeyStatus };
+      }
+    }
+  }
+
+  if (!isLeadOnly && !sendConfirmation && lead.customerEmail.trim()) {
+    try {
+      const { ensureCustomerCredentials } = await import("@/lib/customer/credentials");
+      const creds = await ensureCustomerCredentials({
+        email: lead.customerEmail,
+        name: lead.customerName,
+        mobile: lead.customerMobile,
+      });
+      const customer = await prisma.customer.findFirst({
+        where: { userId: creds.userId },
+        select: { id: true },
+      });
+      if (customer) {
+        await prisma.lead.update({ where: { id: lead.id }, data: { customerId: customer.id } });
+        await prisma.eOI.updateMany({
+          where: { leadId: lead.id, customerId: null },
+          data: { customerId: customer.id },
+        });
+        if (creds.password) {
+          const { getCustomerLoginUrl } = await import("@goyal/email");
+          const customerLoginUrl = getCustomerLoginUrl();
+          deferWork("partner.lead.customer-access", async () => {
+            try {
+              await NotificationService.notifyEOIInvitation({
+                customerEmail: lead.customerEmail,
+                customerName: lead.customerName,
+                cpName: lead.cp.user.name || "Channel Partner",
+                projectName: lead.project.name,
+                projectLocation: lead.project.location,
+                startingPrice: "",
+                inviteUrl: customerLoginUrl,
+                customerLoginUrl,
+                password: creds.password,
+                leadId: publicLeadId || undefined,
+              });
+            } catch (e) {
+              console.error("[Partner leads] customer access email failed:", e);
+            }
+          });
+        }
+      }
+    } catch (e) {
+      console.error("[Partner leads] customer access setup failed:", e);
+    }
   }
 
   const acceptUrl = getCustomerConfirmUrl(inviteToken, "accept");
@@ -846,7 +1008,15 @@ async function postPartnerLead(req: Request) {
           leadId: publicLeadId,
           intentType,
         });
-        if (emailResult.success && !emailResult.skipped && !emailResult.mocked) {
+        const delivered = emailResult.success && !emailResult.skipped && !emailResult.mocked;
+        if (!emailResult.success || emailResult.skipped) {
+          // Delivery failed. Keep the lead punched and allow a later resend.
+          await prisma.lead.updateMany({
+            where: { id: leadSnapshot.id, journeyStatus: "CONFIRMATION_PENDING" },
+            data: { journeyStatus: "ACTIVE", confirmationSentAt: null },
+          });
+        }
+        if (delivered) {
           const sms = getSMSProvider();
           await sms.sendSMS(
             leadSnapshot.customerMobile,
@@ -855,6 +1025,10 @@ async function postPartnerLead(req: Request) {
         }
       } catch (e) {
         console.error("[Partner leads] confirmation notify failed:", e);
+        await prisma.lead.updateMany({
+          where: { id: leadSnapshot.id, journeyStatus: "CONFIRMATION_PENDING" },
+          data: { journeyStatus: "ACTIVE", confirmationSentAt: null },
+        }).catch(() => undefined);
       }
     }
 
@@ -902,6 +1076,13 @@ async function postPartnerLead(req: Request) {
     }
   });
 
+  let punchContext: Awaited<ReturnType<typeof getIdentityPunchContext>> | null = null;
+  try {
+    punchContext = await getIdentityPunchContext(cpId, mobile, email);
+  } catch (e) {
+    console.error("[Partner leads] punch context after create failed:", e);
+  }
+
   return apiResponse({
     lead: serializePartnerLead(lead, publicLeadId, titanCrmId),
     intentType,
@@ -915,8 +1096,8 @@ async function postPartnerLead(req: Request) {
     crmError: undefined,
     lockExpiresAt: lockExpiresAtIso,
     lockDaysRemaining,
-    availableProjects: [],
-    mappedProjects: [],
+    availableProjects: punchContext?.availableProjects || [],
+    mappedProjects: punchContext?.mappedProjects || [],
     ...(process.env.NODE_ENV !== "production" && sendConfirmation
       ? { devConfirmationLinks: { acceptUrl, rejectUrl } }
       : {}),

@@ -122,7 +122,7 @@ export default function AdminEOIsPage() {
               <div className="flex flex-col items-start gap-1">
                 <StatusBadge status={r.status} />
                 {r.journeyStatus && r.journeyStatus !== r.status && (
-                  <span className="text-xs text-muted-foreground">Journey: {r.journeyStatus.replace(/_/g, " ").toLowerCase()}</span>
+                  <span className="text-xs text-muted-foreground">Journey: {r.journeyStatus === "ACTIVE" || r.journeyStatus === "DRAFT" ? "punched" : (r.journeyStatus || "").replace(/_/g, " ").toLowerCase()}</span>
                 )}
               </div>
             ),

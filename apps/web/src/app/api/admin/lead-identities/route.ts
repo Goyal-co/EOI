@@ -98,7 +98,13 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
           ...(projectId ? { projectId } : {}),
           ...(cpId ? { cpId } : {}),
           ...(intent === "EOI" || intent === "LEAD_ONLY" ? { intentType: intent } : {}),
-          ...(journey && (JOURNEY_STATUSES as readonly string[]).includes(journey) ? { journeyStatus: journey as never } : {}),
+          ...(journey === "ACTIVE" || journey === "PUNCHED"
+            ? { journeyStatus: { in: ["ACTIVE", "DRAFT"] as never } }
+            : journey && (JOURNEY_STATUSES as readonly string[]).includes(journey)
+              ? { journeyStatus: journey as never }
+              : journey
+                ? { id: "__invalid_status__" }
+                : {}),
         },
       },
     },

@@ -11,7 +11,11 @@ export const GET = withApiRoute("admin.announcements.list", async (req: Request)
   const status = url.searchParams.get("status");
 
   const rows = await prisma.eoiAnnouncement.findMany({
-    where: status ? { status: status as never } : undefined,
+    where: status && ["DRAFT", "SCHEDULED", "PUBLISHED", "ARCHIVED"].includes(status)
+      ? { status: status as never }
+      : status
+        ? { id: "__invalid_status__" }
+        : undefined,
     include: {
       project: { select: { id: true, name: true } },
       createdBy: { select: { name: true, email: true } },

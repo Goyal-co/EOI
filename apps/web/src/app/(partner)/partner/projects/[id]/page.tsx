@@ -72,6 +72,21 @@ export default function ProjectDetailPage() {
   const detailQuery = usePartnerProject(id || undefined);
   const [eoiOpen, setEoiOpen] = useState(false);
   const [punchOpen, setPunchOpen] = useState(false);
+  const [mappedProject, setMappedProject] = useState<{
+    id: string;
+    name: string;
+    eoiFormFiller?: "CUSTOMER" | "CP" | null;
+  } | null>(null);
+  const [mapSeed, setMapSeed] = useState<{
+    customerName: string;
+    mobile: string;
+    email: string;
+    configuration?: string;
+    fosName?: string;
+    budget?: string;
+    city?: string;
+    notes?: string;
+  } | null>(null);
 
   const activeTab = searchParams.get("tab") || "overview";
   const projectFromList = useMemo(() => {
@@ -365,16 +380,52 @@ export default function ProjectDetailPage() {
 
       <SubmitEOIModal
         open={eoiOpen}
-        onOpenChange={setEoiOpen}
-        projectId={project.id}
-        projectName={project.name}
-        eoiFormFiller={project.eoiFormFiller}
+        onOpenChange={(open) => {
+          setEoiOpen(open);
+          if (!open) {
+            setMappedProject(null);
+            setMapSeed(null);
+          }
+        }}
+        projectId={mappedProject?.id || project.id}
+        projectName={mappedProject?.name || project.name}
+        eoiFormFiller={mappedProject ? mappedProject.eoiFormFiller : project.eoiFormFiller}
+        initialLead={mapSeed || undefined}
+        onMapToProject={(next, seed) => {
+          setMapSeed(seed);
+          setMappedProject({ id: next.id, name: next.name, eoiFormFiller: next.eoiFormFiller });
+          if (next.action === "EOI") {
+            setPunchOpen(false);
+            setEoiOpen(true);
+          } else {
+            setEoiOpen(false);
+            setPunchOpen(true);
+          }
+        }}
       />
       <PunchLeadModal
         open={punchOpen}
-        onOpenChange={setPunchOpen}
-        projectId={project.id}
-        projectName={project.name}
+        onOpenChange={(open) => {
+          setPunchOpen(open);
+          if (!open) {
+            setMappedProject(null);
+            setMapSeed(null);
+          }
+        }}
+        projectId={mappedProject?.id || project.id}
+        projectName={mappedProject?.name || project.name}
+        initialLead={mapSeed || undefined}
+        onMapToProject={(next, seed) => {
+          setMapSeed(seed);
+          setMappedProject({ id: next.id, name: next.name, eoiFormFiller: next.eoiFormFiller });
+          if (next.action === "EOI") {
+            setPunchOpen(false);
+            setEoiOpen(true);
+          } else {
+            setEoiOpen(false);
+            setPunchOpen(true);
+          }
+        }}
       />
     </div>
   );

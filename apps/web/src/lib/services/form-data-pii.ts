@@ -77,7 +77,12 @@ export function decryptFormData(formData: Record<string, unknown>): Record<strin
 }
 
 export function maskFormData(formData: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...formData };
+  let out: Record<string, unknown>;
+  try {
+    out = decryptFormData(formData);
+  } catch {
+    out = { ...formData };
+  }
   const personal = out.personal as Record<string, unknown> | undefined;
   if (personal) {
     const maskedPersonal = maskSection(personal, ["panNumber"], maskPAN) || personal;

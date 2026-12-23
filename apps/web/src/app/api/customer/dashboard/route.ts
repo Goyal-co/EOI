@@ -85,7 +85,12 @@ export const GET = withApiRoute("customer.dashboard.get", async (req: Request) =
   const requestedEoiId = searchParams.get("eoiId");
 
   const eois = await prisma.eOI.findMany({
-    where: { customer: { userId: session!.user.id } },
+    where: {
+      OR: [
+        { customer: { userId: session!.user.id } },
+        { customerId: null, lead: { customer: { userId: session!.user.id } } },
+      ],
+    },
     include: {
       lead: true,
       project: { include: { assets: true } },
@@ -94,18 +99,24 @@ export const GET = withApiRoute("customer.dashboard.get", async (req: Request) =
     orderBy: { createdAt: "desc" },
   });
 
-  const pendingLeads = await prisma.lead.findMany({
-    where: {
-      customerEmail: session!.user.email!,
-      customerId: null,
-      confirmationStatus: "ACCEPTED",
-    },
-    include: {
-      project: { include: { assets: true } },
-      cp: { include: { user: { select: { name: true } } } },
-      eoi: true,
-    },
-  });
+  const sessionEmail = (session!.user.email || "").trim().toLowerCase();
+  const pendingLeads = sessionEmail
+    ? await prisma.lead.findMany({
+        where: {
+          customerEmail: { equals: sessionEmail, mode: "insensitive" },
+          customerId: null,
+          OR: [
+            { confirmationStatus: "ACCEPTED" },
+            { confirmationStatus: null, intentType: "EOI", journeyStatus: { not: "REJECTED" } },
+          ],
+        },
+        include: {
+          project: { include: { assets: true } },
+          cp: { include: { user: { select: { name: true } } } },
+          eoi: true,
+        },
+      })
+    : [];
 
   const entries = await Promise.all([
     ...eois.map(async (e) => {

@@ -6,14 +6,19 @@ async function fetchBookingStatus(leadId: string) {
   const hubUrl = process.env.BOOKING_INVENTORY_URL ?? process.env.INTEGRATION_HUB_URL;
   if (!hubUrl) return null;
 
-  const res = await fetch(`${hubUrl}/api/integration/leads/${encodeURIComponent(leadId)}/status`, {
-    headers: {
-      "x-integration-secret": process.env.INTEGRATION_WEBHOOK_SECRET ?? "",
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) return null;
-  return res.json();
+  try {
+    const res = await fetch(`${hubUrl}/api/integration/leads/${encodeURIComponent(leadId)}/status`, {
+      headers: {
+        "x-integration-secret": process.env.INTEGRATION_WEBHOOK_SECRET ?? "",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
 export const GET = withApiRoute("partner.leads.id.booking-status.get", async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {

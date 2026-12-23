@@ -25,23 +25,30 @@ export function customerEmailOrClauses(email?: string | null) {
 }
 
 export async function findLeadIdentityByContact(mobile: string, email: string, tx: Tx = prisma) {
-  const phone = normalizeMobile(mobile);
+  const phone = mobile ? normalizeMobile(mobile) : "";
   const emailLower = optionalCustomerEmail(email);
+  const identityOr = [
+    ...(phone ? [{ primaryPhone: phone }] : []),
+    ...(emailLower ? [{ primaryEmail: { equals: emailLower, mode: "insensitive" as const } }] : []),
+  ];
+  const leadOr = [
+    ...(phone ? [{ customerMobile: phone }] : []),
+    ...customerEmailOrClauses(emailLower),
+  ];
+  if (!identityOr.length && !leadOr.length) return null;
   return tx.leadIdentity.findFirst({
     where: {
       OR: [
-        { primaryPhone: phone },
-        ...(emailLower ? [{ primaryEmail: { equals: emailLower, mode: "insensitive" as const } }] : []),
-        {
-          leads: {
-            some: {
-              OR: [
-                { customerMobile: phone },
-                ...customerEmailOrClauses(emailLower),
-              ],
-            },
-          },
-        },
+        ...identityOr,
+        ...(leadOr.length
+          ? [{
+              leads: {
+                some: {
+                  OR: leadOr,
+                },
+              },
+            }]
+          : []),
       ],
     },
     orderBy: { createdAt: "asc" },

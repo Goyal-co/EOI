@@ -7,6 +7,7 @@ import {
   withApiRoute,
 } from "@/lib/api";
 import { eoiScopeWhere } from "@/lib/partner-scope";
+import { maskFormData } from "@/lib/services/form-data-pii";
 
 export const GET = withApiRoute("partner.eois.getOne", async (
   _req: Request,
@@ -39,5 +40,8 @@ export const GET = withApiRoute("partner.eois.getOne", async (
   });
   if (!eoi) return apiError("This EOI was not found on your partner account. Refresh My EOIs and open it again.", 404);
 
-  return apiResponse(eoi);
+  return apiResponse({
+    ...eoi,
+    formData: maskFormData((eoi.formData as Record<string, unknown>) || {}),
+  });
 });

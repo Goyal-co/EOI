@@ -173,7 +173,7 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
               <div className="flex items-center gap-2 flex-wrap mb-2">
                 <StatusBadge status={eoi.status} />
                 {eoi.journeyStatus && eoi.journeyStatus !== eoi.status && (
-                  <StatusBadge status={eoi.journeyStatus} />
+                  <StatusBadge status={eoi.journeyStatus === "ACTIVE" || eoi.journeyStatus === "DRAFT" ? "PUNCHED" : eoi.journeyStatus} />
                 )}
                 {eoi.filledBy === "CP" && (
                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
@@ -185,7 +185,7 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
                 )}
               </div>
               <h3 className="text-lg font-semibold text-foreground">{eoi.customerName}</h3>
-              <p className="text-sm text-muted-foreground">{eoi.customerEmail} · {eoi.customerMobile}</p>
+              <p className="text-sm text-muted-foreground">{eoi.customerEmail?.trim() || "No email"} · {eoi.customerMobile}</p>
             </div>
 
             <div className="rounded-lg border border-border p-4 space-y-2 text-sm">

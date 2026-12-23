@@ -36,7 +36,8 @@ test.describe("Full EOI Flow", () => {
     });
     expect(leadRes.ok()).toBeTruthy();
     const leadData = await leadRes.json();
-    const inviteToken = leadData.lead?.inviteToken;
+    const acceptLink = String(leadData.devConfirmationLinks?.acceptUrl || "");
+    const inviteToken = acceptLink.match(/\/confirm\/([^/]+)\/accept/)?.[1];
     expect(inviteToken).toBeTruthy();
 
     const confirmRes = await request.post(`/api/confirm/${inviteToken}`, {

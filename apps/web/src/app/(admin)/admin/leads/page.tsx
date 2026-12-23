@@ -201,7 +201,7 @@ function AdminLeadsContent() {
     if (!q || !rows.length || autoOpenedQuery.current === q) return;
     const deepLinked = (searchParams.get("q") || searchParams.get("search") || "").trim().toLowerCase();
     if (deepLinked !== q) return;
-    const exact = rows.find((r) => r.leadId.toLowerCase() === q || r.id.toLowerCase() === q);
+    const exact = rows.find((r) => (r.leadId || "").toLowerCase() === q || (r.id || "").toLowerCase() === q);
     const match = exact || (rows.length === 1 ? rows[0] : null);
     if (!match) return;
     autoOpenedQuery.current = q;
@@ -294,8 +294,7 @@ function AdminLeadsContent() {
           { value: "", label: "All statuses" },
           { value: "CONFIRMATION_PENDING", label: "Confirmation pending" },
           { value: "LEAD_CONFIRMED", label: "Lead confirmed" },
-          { value: "ACTIVE", label: "Active" },
-          { value: "DRAFT", label: "Draft" },
+          { value: "ACTIVE", label: "Punched" },
           { value: "SUBMITTED", label: "Submitted" },
           { value: "CORRECTION_PENDING", label: "Correction pending" },
           { value: "APPROVED", label: "Approved" },
@@ -343,7 +342,11 @@ function AdminLeadsContent() {
           },
           { key: "customerName", header: "Customer" },
           { key: "primaryPhone", header: "Mobile" },
-          { key: "primaryEmail", header: "Email" },
+          {
+            key: "primaryEmail",
+            header: "Email",
+            render: (row) => (row as IdentityRow).primaryEmail?.trim() || "No email",
+          },
           {
             key: "associationCount",
             header: "CPs / Projects",
@@ -377,7 +380,7 @@ function AdminLeadsContent() {
             header: "Status",
             render: (row) =>
               (row as IdentityRow).latestJourneyStatus
-                ? <StatusBadge status={(row as IdentityRow).latestJourneyStatus!} />
+                ? <StatusBadge status={(row as IdentityRow).latestJourneyStatus === "ACTIVE" || (row as IdentityRow).latestJourneyStatus === "DRAFT" ? "PUNCHED" : (row as IdentityRow).latestJourneyStatus!} />
                 : "—",
           },
           {
@@ -445,7 +448,7 @@ function AdminLeadsContent() {
                 </div>
                 <div>
                   <div className="text-xs uppercase tracking-wide text-muted-foreground">Email</div>
-                  <div className="mt-0.5 break-all font-medium">{detail.primaryEmail}</div>
+                  <div className="mt-0.5 break-all font-medium">{detail.primaryEmail?.trim() || "No email"}</div>
                 </div>
               </div>
               <div className="mt-3 rounded-lg border border-border bg-background px-3 py-2 text-sm">
@@ -518,7 +521,7 @@ function AdminLeadsContent() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <StatusBadge status={a.journeyStatus} />
+                      <StatusBadge status={a.journeyStatus === "ACTIVE" || a.journeyStatus === "DRAFT" ? "PUNCHED" : a.journeyStatus} />
                       <StatusBadge status={a.siteVisitStatus} />
                       {a.confirmationStatus ? <StatusBadge status={a.confirmationStatus} /> : null}
                     </div>

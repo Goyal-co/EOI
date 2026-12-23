@@ -7,7 +7,16 @@ import {
   DataTable, Drawer, StatusBadge, Select, Button, Input, formatDate, useToast, PageHeader, LoadingSkeleton,
 } from "@goyal/ui";
 import { Clock, Copy, Layers3, Lock, Mail, MapPin, Pencil, Phone, Send } from "lucide-react";
-import { usePartnerLeads, usePartnerProjects } from "@/lib/hooks";
+import { usePartnerFosNames, usePartnerLeads, usePartnerProjects } from "@/lib/hooks";
+import { useSession } from "next-auth/react";
+
+function siteVisitInputDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const utcHour = date.getUTCHours();
+  const anchor = utcHour === 12 ? date : new Date(date.getTime() + (utcHour >= 12 ? 12 : 0) * 60 * 60 * 1000);
+  return anchor.toISOString().slice(0, 10);
+}
 import { partnerVisibleJourneyStatus } from "@/lib/partner-visible-status";
 import { SubmitEOIModal } from "@/components/submit-eoi-modal";
 import { PunchLeadModal } from "@/components/punch-lead-modal";
@@ -83,6 +92,7 @@ function maskMobile(mobile: string) {
 
 function maskEmail(email: string) {
   const value = String(email || "").trim();
+  if (!value) return "No email";
   const at = value.indexOf("@");
   if (at <= 0) return "••••@••••.com";
   const local = value.slice(0, at);
@@ -110,11 +120,13 @@ function PartnerLeadsContent() {
   const [projectFilter, setProjectFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "");
   const [intentFilter, setIntentFilter] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("search") || searchParams.get("q") || "");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [teamFilter, setTeamFilter] = useState("");
+  const [leadPage, setLeadPage] = useState(1);
+  const { data: session } = useSession();
   const [siteVisitDate, setSiteVisitDate] = useState("");
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [crossProject, setCrossProject] = useState<AvailableProject | null>(null);
@@ -138,13 +150,10 @@ function PartnerLeadsContent() {
 
   useEffect(() => {
     const status = searchParams.get("status");
+    const linkedSearch = searchParams.get("search") || searchParams.get("q");
+    if (linkedSearch) setSearchQuery(linkedSearch);
     if (!status) return;
-    // CONFIRMATION_PENDING is admin-only — ignore in partner filters
-    if (status === "CONFIRMATION_PENDING") {
-      setStatusFilter("");
-      return;
-    }
-    setStatusFilter(status);
+    setStatusFilter(status === "DRAFT" || status === "PUNCHED" ? "ACTIVE" : status);
   }, [searchParams]);
 
   useEffect(() => {
@@ -217,9 +226,7 @@ function PartnerLeadsContent() {
   const openLead = (lead: Lead) => {
     setSelectedLead(lead);
     setSiteVisitDate(
-      lead.siteVisitDate
-        ? new Date(lead.siteVisitDate).toISOString().slice(0, 10)
-        : "",
+      lead.siteVisitDate ? siteVisitInputDate(lead.siteVisitDate) : "",
     );
   };
 
@@ -251,9 +258,10 @@ function PartnerLeadsContent() {
         customerEmail: typeof data.customerEmail === "string" ? data.customerEmail : lead.customerEmail,
       };
       setSelectedLead(updated);
-      setMapProjectId(projects[0]?.id || "");
-      if (projects.length === 1) {
-        setCrossProject(projects[0]);
+      const sameProject = projects.find((project) => project.id === lead.project?.id) || projects[0];
+      setMapProjectId(sameProject?.id || "");
+      if (sameProject && (projects.length === 1 || sameProject.id === lead.project?.id)) {
+        setCrossProject(sameProject);
       }
       addToast({
         type: "success",
@@ -270,6 +278,10 @@ function PartnerLeadsContent() {
     }
   };
 
+  useEffect(() => {
+    setLeadPage(1);
+  }, [projectFilter, statusFilter, intentFilter, debouncedSearch, fromDate, toDate, teamFilter]);
+
   const filters = useMemo(() => {
     const f: Record<string, string> = {};
     if (projectFilter) f.projectId = projectFilter;
@@ -278,13 +290,19 @@ function PartnerLeadsContent() {
     if (debouncedSearch) f.search = debouncedSearch;
     if (fromDate) f.fromDate = fromDate;
     if (toDate) f.toDate = toDate;
-    if (teamFilter) f.fosName = teamFilter;
+    if (teamFilter) f.team = teamFilter;
+    f.page = String(leadPage);
+    f.pageSize = "40";
     return f;
-  }, [projectFilter, statusFilter, intentFilter, debouncedSearch, fromDate, toDate, teamFilter]);
+  }, [projectFilter, statusFilter, intentFilter, debouncedSearch, fromDate, toDate, teamFilter, leadPage]);
 
   const { data, isLoading, error: leadsError, isError: leadsFailed } = usePartnerLeads(filters);
+  const { data: fosNames } = usePartnerFosNames();
   const { data: projects } = usePartnerProjects({ slim: true });
   const leads = (data?.items || []) as unknown as Lead[];
+  const leadTotal = data?.total ?? leads.length;
+  const leadPageSize = data?.pageSize || 40;
+  const leadPageCount = Math.max(1, Math.ceil(leadTotal / leadPageSize));
   const projectList = (projects as Project[] | undefined) || [];
 
   const copyEmail = (email: string) => {
@@ -302,15 +320,15 @@ function PartnerLeadsContent() {
       const payload: { email?: string; mobile?: string } = {};
       if (editEmail.trim() !== selectedLead.customerEmail) payload.email = editEmail.trim();
       if (editMobile.trim() !== selectedLead.customerMobile) payload.mobile = editMobile.trim();
-      if (!payload.email && !payload.mobile) {
+      if (payload.email === undefined && payload.mobile === undefined) {
         setEditingContact(false);
         return;
       }
-      if (payload.email) {
+      if (payload.email !== undefined) {
         const emailError = emailFieldError(payload.email);
         if (emailError) throw new Error(emailError);
       }
-      if (payload.mobile) {
+      if (payload.mobile !== undefined) {
         const mobile = normalizeMobile(payload.mobile);
         if (!isValidMobile(mobile)) {
           throw new Error("Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code, for example +14155552671.");
@@ -329,10 +347,20 @@ function PartnerLeadsContent() {
         ...selectedLead,
         customerEmail: typeof data.customerEmail === "string" ? data.customerEmail : editEmail.trim(),
         customerMobile: typeof data.customerMobile === "string" ? data.customerMobile : editMobile.trim(),
+        journeyStatus: typeof data.journeyStatus === "string" ? data.journeyStatus : selectedLead.journeyStatus,
+        confirmationStatus: data.confirmationStatus === null || typeof data.confirmationStatus === "string"
+          ? data.confirmationStatus
+          : selectedLead.confirmationStatus,
       };
       setSelectedLead(updated);
       setEditingContact(false);
-      addToast({ type: "success", title: "Contact updated", message: "Customer email and mobile have been saved." });
+      addToast({
+        type: "success",
+        title: "Contact updated",
+        message: data.confirmationQueued === true && payload.email
+          ? "Customer contact saved. A confirmation email is being sent to the new address."
+          : "Customer email and mobile have been saved.",
+      });
       await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
     } catch (e) {
       addToast({
@@ -348,10 +376,10 @@ function PartnerLeadsContent() {
   const canSendConfirmation = (lead: Lead) =>
     confirmationFlowEnabled === true &&
     Boolean(lead.customerEmail?.trim()) &&
+    ["ACTIVE", "DRAFT", "CONFIRMATION_PENDING"].includes(lead.journeyStatus || "") &&
     (!lead.confirmationStatus || lead.confirmationStatus === "PENDING");
 
-  const showActivate = (lead: Lead) =>
-    confirmationFlowEnabled === true && Boolean(lead.canActivate);
+  const showActivate = (lead: Lead) => Boolean(lead.canActivate);
 
   const handleSendConfirmation = async (leadId: string) => {
     setSendingConfirmation(true);
@@ -407,7 +435,7 @@ function PartnerLeadsContent() {
               options={[
                 { value: "", label: "All Statuses" },
                 { value: "ACTIVE", label: "Punched" },
-                { value: "DRAFT", label: "Draft" },
+                { value: "CONFIRMATION_PENDING", label: "Confirmation Pending" },
                 { value: "SUBMITTED", label: "Submitted" },
                 { value: "APPROVED", label: "Approved" },
                 { value: "BOOKED", label: "Booked" },
@@ -436,9 +464,10 @@ function PartnerLeadsContent() {
             { value: "", label: "All team members" },
             ...Array.from(
               new Set(
-                leads
-                  .map((l) => l.teamMember?.name || l.fosName?.trim())
-                  .filter((n): n is string => !!n),
+                [
+                  ...(fosNames || []),
+                  ...leads.map((l) => l.teamMember?.name || l.fosName?.trim()),
+                ].filter((n): n is string => !!n),
               ),
             )
               .sort()
@@ -483,7 +512,7 @@ function PartnerLeadsContent() {
         title="My Leads"
         description="Track and manage your registered leads"
         actions={
-          canExport ? (
+          canExport && session?.user?.role === "CHANNEL_PARTNER" ? (
             <Button variant="outline" size="sm" onClick={() => window.open("/api/partner/leads/export", "_blank")}>
               Export CSV
             </Button>
@@ -707,7 +736,7 @@ function PartnerLeadsContent() {
               {editingContact ? (
                 <div className="space-y-3 rounded-lg border border-border p-3">
                   <Input
-                    label="Email"
+                    label="Email (optional)"
                     type="email"
                     value={editEmail}
                     onChange={(e) => setEditEmail(e.target.value)}
@@ -743,10 +772,12 @@ function PartnerLeadsContent() {
                 <>
               <div className="flex items-center gap-3 text-sm">
                 <Mail className="h-4 w-4 text-muted-foreground" />
-                <span>{selectedLead.customerEmail}</span>
-                <Button variant="ghost" size="sm" onClick={() => copyEmail(selectedLead.customerEmail)}>
-                  <Copy className="h-3 w-3" />
-                </Button>
+                <span>{selectedLead.customerEmail?.trim() || "Not provided"}</span>
+                {selectedLead.customerEmail?.trim() ? (
+                  <Button variant="ghost" size="sm" onClick={() => copyEmail(selectedLead.customerEmail)}>
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                ) : null}
               </div>
               <div className="flex items-center gap-3 text-sm">
                 <Phone className="h-4 w-4 text-muted-foreground" />
@@ -811,7 +842,7 @@ function PartnerLeadsContent() {
                   Lock expired
                 </div>
                 <p className="mt-1 text-xs text-rose-700">
-                  {confirmationFlowEnabled === true && selectedLead.canActivate
+                  {selectedLead.canActivate
                     ? "You can activate this lead and punch it again for an available project."
                     : "Another partner may currently hold the identity lock."}
                 </p>
@@ -1015,6 +1046,7 @@ function PartnerLeadsContent() {
           projectId={crossProject.id}
           projectName={crossProject.name}
           eoiFormFiller={crossProject.eoiFormFiller}
+          reactivate={Boolean(selectedLead.canActivate)}
           initialLead={{
             customerName: selectedLead.customerName,
             mobile: selectedLead.customerMobile,
@@ -1041,6 +1073,7 @@ function PartnerLeadsContent() {
           }}
           projectId={crossProject.id}
           projectName={crossProject.name}
+          reactivate={Boolean(selectedLead.canActivate)}
           initialLead={{
             customerName: selectedLead.customerName,
             mobile: selectedLead.customerMobile,

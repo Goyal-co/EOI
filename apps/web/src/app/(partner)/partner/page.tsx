@@ -49,7 +49,7 @@ interface LeadRow {
 const KPI_CONFIG = [
   { key: "totalLeads" as const, title: "Total Leads", icon: UserCheck, href: "/partner/leads" },
   { key: "submittedEOIs" as const, title: "EOI's Submitted", icon: FileText, href: "/partner/eois?status=submitted" },
-  { key: "eoiPendingCustomer" as const, title: "EOI's Pending (Customer)", icon: Clock, href: "/partner/leads?status=DRAFT" },
+  { key: "eoiPendingCustomer" as const, title: "EOI's Pending (Customer)", icon: Clock, href: "/partner/eois?status=pending" },
   { key: "confirmationPending" as const, title: "EOI's Confirmation Pending", icon: Send, href: "/partner/leads?status=CONFIRMATION_PENDING" },
   { key: "approvedEOIs" as const, title: "Approved EOI's", icon: CheckCircle, href: "/partner/eois?status=APPROVED" },
   { key: "rejectedEOIs" as const, title: "Rejected EOI's", icon: XCircle, href: "/partner/eois?status=REJECTED" },
@@ -58,9 +58,8 @@ const KPI_CONFIG = [
 export default function PartnerDashboardPage() {
   const router = useRouter();
   const { isOwner } = useRequirePartnerAccess();
-  const { data: analytics, isLoading: analyticsLoading, error: analyticsError, isError: analyticsFailed } = usePartnerAnalytics();
-  const { data: projects, isLoading: projectsLoading, error: projectsError, isError: projectsFailed } = usePartnerProjects();
   const [projectFilter, setProjectFilter] = useState("");
+  const { data: projects, isLoading: projectsLoading, error: projectsError, isError: projectsFailed } = usePartnerProjects();
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [teamFilter, setTeamFilter] = useState("");
@@ -99,6 +98,7 @@ export default function PartnerDashboardPage() {
     return f;
   }, [projectFilter, fromDate, toDate, teamFilter]);
 
+  const { data: analytics, isLoading: analyticsLoading, error: analyticsError, isError: analyticsFailed } = usePartnerAnalytics(leadFilters);
   const { data: leadsData, isLoading: leadsLoading, error: leadsError, isError: leadsFailed } = usePartnerLeads({
     ...leadFilters,
     pageSize: "20",
@@ -346,6 +346,7 @@ export default function PartnerDashboardPage() {
               open: true,
               projectId: project.id,
               projectName: project.name,
+              eoiFormFiller: project.eoiFormFiller || undefined,
             });
           } else {
             setPunchModal({ open: true, projectId: project.id, projectName: project.name });
@@ -365,7 +366,7 @@ export default function PartnerDashboardPage() {
           setMapSeed(seed);
           setPunchModal({ open: false, projectId: "", projectName: "" });
           if (project.action === "EOI") {
-            setEoiModal({ open: true, projectId: project.id, projectName: project.name });
+            setEoiModal({ open: true, projectId: project.id, projectName: project.name, eoiFormFiller: project.eoiFormFiller || undefined });
           } else {
             setPunchModal({ open: true, projectId: project.id, projectName: project.name });
           }

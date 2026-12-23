@@ -2,10 +2,11 @@ import { prisma, Prisma } from "@goyal/db";
 import { customerEoiStepSchema } from "@goyal/types";
 import { withAuth, apiResponse, apiError, withApiRoute } from "@/lib/api";
 import { EOIEngine } from "@/lib/services/eoi-engine";
-import { encryptFormData } from "@/lib/services/form-data-pii";
+import { decryptFormData, encryptFormData } from "@/lib/services/form-data-pii";
 import { getSystemSettings } from "@/lib/services/system-settings";
 
 import { resolveCustomerEoi } from "@/lib/customer/eoi-resolver";
+import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
 import {
   resolveRequiredDocumentTypes,
   formatMissingDocumentLabels,
@@ -35,7 +36,13 @@ export const GET = withApiRoute("customer.eoi.get", async (req: Request) => {
     },
   });
 
-  return apiResponse(full);
+  if (!full) return apiResponse(null);
+  const { inviteToken: _inviteToken, ...visibleLead } = full.lead;
+  return apiResponse({
+    ...full,
+    lead: visibleLead,
+    formData: decryptFormData((full.formData as Record<string, unknown>) || {}),
+  });
 });
 
 export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
@@ -53,13 +60,24 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
 
   let resolved = await resolveCustomerEoi(session!.user.id, session!.user.email!, eoiIdParam);
 
-  if (!resolved) {
+  if (!resolved && !eoiIdParam) {
+    const sessionEmail = (session!.user.email || "").trim().toLowerCase();
+    if (!sessionEmail) return apiError("No active EOI found");
     const lead = await prisma.lead.findFirst({
-      where: { customerEmail: session!.user.email!, confirmationStatus: "ACCEPTED" },
+      where: {
+        customerEmail: { equals: sessionEmail, mode: "insensitive" },
+        intentType: "EOI",
+        customerId: null,
+        OR: [
+          { confirmationStatus: "ACCEPTED" },
+          { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
     });
     if (!lead) return apiError("No active EOI found");
 
-    resolved = await prisma.eOI.findUnique({ where: { leadId: lead.id } });
+    resolved = await prisma.eOI.findFirst({ where: { leadId: lead.id, customerId: null } });
     if (!resolved) return apiError("No active EOI found");
 
     const customer = await prisma.customer.findUnique({
@@ -72,6 +90,8 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
       });
     }
   }
+
+  if (!resolved) return apiError("No active EOI found");
 
   const eoi = await prisma.eOI.findUnique({
     where: { id: resolved.id },
@@ -87,8 +107,8 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
     );
   }
 
-  if (!submit && LOCKED_STATUSES.includes(eoi.status) && !settings.permissions.customerCanEditEOI) {
-    return apiError("EOI editing is disabled after submission", 403);
+  if (LOCKED_STATUSES.includes(eoi.status)) {
+    return apiError("This EOI has already been submitted and can no longer be edited.", 403);
   }
 
   if (eoi.status === "CORRECTION_REQUESTED" && !settings.eoiRules.allowCorrections) {
@@ -121,6 +141,49 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
   const updatedFormData = encryptFormData({ ...currentFormData, [step]: stepData });
 
   if (submit) {
+    const plainForm = decryptFormData(updatedFormData);
+    const personal = (plainForm.personal || {}) as Record<string, unknown>;
+    const address = (plainForm.address || {}) as Record<string, unknown>;
+    const unitPreference = (plainForm.unitPreference || {}) as Record<string, unknown>;
+    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+    const missingPersonal = [
+      ["fullName", "full name"],
+      ["dob", "date of birth"],
+      ["gender", "gender"],
+      ["mobile", "mobile number"],
+      ["panNumber", "PAN number"],
+      ["aadhaarNumber", "Aadhaar number"],
+    ].filter(([key]) => !text(personal[key]));
+    if (missingPersonal.length > 0) {
+      return apiError(`Complete the personal details before submitting: ${missingPersonal.map(([, label]) => label).join(", ")}.`);
+    }
+    const personalEmail = text(personal.email);
+    if (personalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personalEmail)) {
+      return apiError("Enter a valid customer email address, for example name@email.com.");
+    }
+    if (!isValidMobile(normalizeMobile(text(personal.mobile)))) {
+      return apiError("Enter a valid mobile number. India: 10 digits starting with 6–9. Other countries: include + and country code.");
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(text(personal.panNumber).toUpperCase())) {
+      return apiError("Enter a valid PAN number, for example ABCDE1234F.");
+    }
+    if (!/^\d{12}$/.test(text(personal.aadhaarNumber))) {
+      return apiError("Enter a 12-digit Aadhaar number.");
+    }
+    const missingAddress = [
+      ["currentAddress", "current address"],
+      ["city", "city"],
+      ["state", "state"],
+      ["pincode", "pincode"],
+      ["occupation", "occupation"],
+      ["annualIncome", "annual income"],
+    ].filter(([key]) => !text(address[key]));
+    if (missingAddress.length > 0) {
+      return apiError(`Complete the address details before submitting: ${missingAddress.map(([, label]) => label).join(", ")}.`);
+    }
+    if (!text(unitPreference.preferredConfiguration) || !text(unitPreference.budgetRange)) {
+      return apiError("Select a preferred configuration and budget range before submitting.");
+    }
     const bankDetails = (updatedFormData.bankDetails || {}) as { chequeNumber?: string };
     const chequeDoc = eoi.documents.find((d) => d.type === "CHEQUE");
 
@@ -157,10 +220,9 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
             chequeUploaded: !!chequeDoc,
           },
         });
-        const submitStatus = settings.eoiRules.autoReview ? "UNDER_REVIEW" as const : "SUBMITTED" as const;
         const result = await EOIEngine.transition({
           eoiId: eoi.id,
-          toStatus: submitStatus,
+          toStatus: "SUBMITTED",
           actorId: session!.user.id,
           chequeNumber: bankDetails.chequeNumber,
           chequeUploaded: !!chequeDoc,
@@ -169,6 +231,10 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
       }
       return apiError("EOI cannot be submitted in current status");
     } catch (e) {
+      await prisma.eOI.updateMany({
+        where: { id: eoi.id, status: "DRAFT" },
+        data: { status: eoi.status },
+      }).catch(() => undefined);
       return apiError((e as Error).message);
     }
   }
@@ -182,5 +248,8 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
   });
 
   // Saving the EOI form must not turn an already punched lead back into a draft.
-  return apiResponse(updated);
+  return apiResponse({
+    ...updated,
+    formData: decryptFormData((updated.formData as Record<string, unknown>) || {}),
+  });
 });

@@ -11,10 +11,19 @@ export const GET = withApiRoute("customer.documents.id.download.get", async (req
 
   const document = await prisma.document.findUnique({
     where: { id },
-    include: { eoi: { include: { customer: true } } },
+    include: { eoi: { include: { customer: true, lead: true } } },
   });
   if (!document) return apiError("Document not found", 404);
-  if (document.eoi?.customer?.userId !== session!.user.id) {
+  const sessionEmail = (session!.user.email || "").trim().toLowerCase();
+  const lead = document.eoi?.lead;
+  const emailOwnsUnlinkedLead = Boolean(
+    lead
+    && !document.eoi?.customerId
+    && (lead.confirmationStatus === "ACCEPTED" || (lead.confirmationStatus === null && lead.intentType === "EOI"))
+    && sessionEmail
+    && lead.customerEmail.trim().toLowerCase() === sessionEmail,
+  );
+  if (document.eoi?.customer?.userId !== session!.user.id && !emailOwnsUnlinkedLead) {
     return apiError("Forbidden", 403);
   }
 

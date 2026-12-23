@@ -66,10 +66,17 @@ export function usePendingEOIs() {
   });
 }
 
-export function usePartnerAnalytics() {
+export function usePartnerAnalytics(filters?: Record<string, string>) {
+  const query = new URLSearchParams();
+  if (filters) {
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) query.set(key, value);
+    }
+  }
+  const qs = query.toString();
   return useQuery({
-    queryKey: ["partner", "analytics"],
-    queryFn: () => fetcher<Record<string, { value: number; growth: number }>>("/api/partner/analytics"),
+    queryKey: ["partner", "analytics", qs],
+    queryFn: () => fetcher<Record<string, { value: number; growth: number }>>(`/api/partner/analytics${qs ? `?${qs}` : ""}`),
   });
 }
 

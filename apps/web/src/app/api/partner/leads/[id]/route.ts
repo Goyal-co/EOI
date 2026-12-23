@@ -17,7 +17,7 @@ function resolveSiteVisit(data: {
     if (!data.siteVisitDate) {
       patch.siteVisitDate = null;
     } else {
-      const date = new Date(data.siteVisitDate.includes("T") ? data.siteVisitDate : `${data.siteVisitDate}T00:00:00`);
+      const date = new Date(data.siteVisitDate.includes("T") ? data.siteVisitDate : `${data.siteVisitDate}T12:00:00.000Z`);
       if (Number.isNaN(date.getTime())) {
         throw new Error("Enter a valid site visit date.");
       }
@@ -65,6 +65,25 @@ export const PATCH = withApiRoute("partner.leads.patch", async (req: Request, { 
   if (!leadBelongsToSession(session!, lead)) return apiError("This lead was not found on your partner account. Refresh My Leads and open it again.", 404);
 
   let updated = lead;
+  const hasSiteVisitPatch =
+    parsed.data.siteVisitStatus !== undefined || parsed.data.siteVisitDate !== undefined;
+  let patch: ReturnType<typeof resolveSiteVisit> | undefined;
+  if (hasSiteVisitPatch) {
+    if (lead.siteVisitStatus === "COMPLETED") {
+      return apiError(
+        "Reception already marked this site visit complete. Partners cannot change it after that.",
+        409,
+      );
+    }
+    try {
+      patch = resolveSiteVisit(parsed.data);
+    } catch (e) {
+      return apiError(e instanceof Error ? e.message : "Could not update the site visit. Choose a date and try again.", 400, undefined, { cause: e });
+    }
+    if (parsed.data.siteVisitStatus === "SCHEDULED" && !parsed.data.siteVisitDate && !lead.siteVisitDate) {
+      return apiError("Choose a site visit date before scheduling.");
+    }
+  }
 
   if (parsed.data.email !== undefined || parsed.data.mobile !== undefined) {
     try {
@@ -79,32 +98,9 @@ export const PATCH = withApiRoute("partner.leads.patch", async (req: Request, { 
     }
   }
 
-  const hasSiteVisitPatch =
-    parsed.data.siteVisitStatus !== undefined || parsed.data.siteVisitDate !== undefined;
-
-  if (!hasSiteVisitPatch) {
-    return apiResponse(updated);
-  }
-
-  if (
-    lead.siteVisitStatus === "COMPLETED"
-    && (parsed.data.siteVisitStatus !== undefined || parsed.data.siteVisitDate !== undefined)
-  ) {
-    return apiError(
-      "Reception already marked this site visit complete. Partners cannot change it after that.",
-      409,
-    );
-  }
-
-  let patch;
-  try {
-    patch = resolveSiteVisit(parsed.data);
-  } catch (e) {
-    return apiError(e instanceof Error ? e.message : "Could not update the site visit. Choose a date and try again.", 400, undefined, { cause: e });
-  }
-
-  if (parsed.data.siteVisitStatus === "SCHEDULED" && !parsed.data.siteVisitDate && !lead.siteVisitDate) {
-    return apiError("Choose a site visit date before scheduling.");
+  if (!hasSiteVisitPatch || !patch) {
+    const { inviteToken: _inviteToken, ...visible } = updated;
+    return apiResponse(visible);
   }
 
   updated = await prisma.lead.update({
@@ -112,5 +108,6 @@ export const PATCH = withApiRoute("partner.leads.patch", async (req: Request, { 
     data: patch,
   });
 
-  return apiResponse(updated);
+  const { inviteToken: _inviteToken, ...visible } = updated;
+  return apiResponse(visible);
 });

@@ -58,7 +58,7 @@ export class EOIEngine {
       : eoi.confirmationNumber;
 
     const journeyMap: Record<string, string> = {
-      DRAFT: "DRAFT",
+      DRAFT: "ACTIVE",
       SUBMITTED: "SUBMITTED",
       UNDER_REVIEW: "SUBMITTED",
       APPROVED: "APPROVED",
@@ -101,7 +101,7 @@ export class EOIEngine {
       }
 
       const journeyStatus = journeyMap[targetStatus] || journeyMap[params.toStatus];
-      if (journeyStatus) {
+      if (journeyStatus && eoi.lead.journeyStatus !== "BOOKED") {
         await tx.lead.update({
           where: { id: eoi.leadId },
           data: { journeyStatus: journeyStatus as never },
@@ -129,6 +129,7 @@ export class EOIEngine {
       return result;
     });
 
+    try {
     if (
       (targetStatus === "SUBMITTED" || targetStatus === "UNDER_REVIEW")
       && !["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CORRECTION_REQUESTED", "CLOSED"].includes(eoi.status)
@@ -143,10 +144,11 @@ export class EOIEngine {
         });
       }
 
-      if (eoi.filledBy !== "CP" && eoi.customer?.user) {
+      const customerEmail = (eoi.customer?.user?.email || eoi.lead.customerEmail || "").trim();
+      if (customerEmail && (eoi.filledBy === "CP" || eoi.customer?.user)) {
         await NotificationService.notifyCustomerEOISubmitted({
-          customerUserId: eoi.customer.user.id,
-          customerEmail: eoi.customer.user.email,
+          customerUserId: eoi.customer?.user?.id,
+          customerEmail,
           customerName: eoi.lead.customerName,
           projectName: eoi.project.name,
           referenceNumber: referenceNumber!,
@@ -183,17 +185,31 @@ export class EOIEngine {
       }
     }
 
+    const decisionCustomerEmail = (eoi.customer?.user?.email || eoi.lead.customerEmail || "").trim();
+
     if (params.toStatus === "APPROVED") {
-      if (eoi.customer?.user) {
+      if (eoi.customer?.user || (eoi.filledBy === "CP" && decisionCustomerEmail)) {
         await NotificationService.notifyEOIApproved({
-          customerUserId: eoi.customer.user.id,
-          customerEmail: eoi.customer.user.email,
+          customerUserId: eoi.customer?.user?.id,
+          customerEmail: decisionCustomerEmail,
           customerName: eoi.lead.customerName,
           projectName: eoi.project.name,
           confirmationNumber: confirmationNumber!,
           approvedDate: new Date().toISOString(),
           cpUserId: eoi.cp.user?.id,
         });
+        if (!eoi.customer?.user && eoi.filledBy === "CP" && eoi.cp.user) {
+          await NotificationService.notifyCpEoiDecision({
+            cpUserId: eoi.cp.user.id,
+            cpEmail: eoi.cp.user.email,
+            cpName: eoi.cp.user.name || "Partner",
+            decision: "APPROVED",
+            customerName: eoi.lead.customerName,
+            projectName: eoi.project.name,
+            referenceNumber: confirmationNumber || referenceNumber || undefined,
+            eoiId: eoi.id,
+          });
+        }
       } else if (eoi.filledBy === "CP" && eoi.cp.user) {
         await NotificationService.notifyCpEoiDecision({
           cpUserId: eoi.cp.user.id,
@@ -209,16 +225,28 @@ export class EOIEngine {
     }
 
     if (params.toStatus === "REJECTED") {
-      if (eoi.customer?.user) {
+      if (eoi.customer?.user || (eoi.filledBy === "CP" && decisionCustomerEmail)) {
         await NotificationService.notifyEOIRejected({
-          customerUserId: eoi.customer.user.id,
-          customerEmail: eoi.customer.user.email,
+          customerUserId: eoi.customer?.user?.id,
+          customerEmail: decisionCustomerEmail,
           customerName: eoi.lead.customerName,
           projectName: eoi.project.name,
           reason: params.reason || "Not specified",
           remarks: params.remarks,
           cpUserId: eoi.cp.user?.id,
         });
+        if (!eoi.customer?.user && eoi.filledBy === "CP" && eoi.cp.user) {
+          await NotificationService.notifyCpEoiDecision({
+            cpUserId: eoi.cp.user.id,
+            cpEmail: eoi.cp.user.email,
+            cpName: eoi.cp.user.name || "Partner",
+            decision: "REJECTED",
+            customerName: eoi.lead.customerName,
+            projectName: eoi.project.name,
+            reason: params.reason || "Not specified",
+            eoiId: eoi.id,
+          });
+        }
       } else if (eoi.filledBy === "CP" && eoi.cp.user) {
         await NotificationService.notifyCpEoiDecision({
           cpUserId: eoi.cp.user.id,
@@ -254,6 +282,9 @@ export class EOIEngine {
           remarks,
         });
       }
+    }
+    } catch (notifyError) {
+      console.error("[EOI] notification after status change failed:", notifyError);
     }
 
     return updated;

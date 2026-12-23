@@ -14,7 +14,7 @@ interface CustomerProfile {
   fullName?: string;
   mobile?: string;
   panNumber?: string;
-  user: { email: string; name?: string; image?: string };
+  user: { email: string; name?: string; image?: string; googleId?: string | null };
 }
 
 export default function CustomerProfilePage() {
@@ -49,8 +49,9 @@ export default function CustomerProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to save");
-      return res.json();
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || "Failed to save");
+      return payload;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["customer", "profile"] });
@@ -109,7 +110,12 @@ export default function CustomerProfilePage() {
             </div>
           )}
         </CardHeader>
-        <CardContent className="space-y-4">
+          <CardContent className="space-y-4">
+          {saveMutation.isError ? (
+            <p role="alert" className="text-sm text-red-700">
+              {saveMutation.error instanceof Error ? saveMutation.error.message : "Failed to save"}
+            </p>
+          ) : null}
           <div className="flex items-center gap-3">
             <User className="h-4 w-4 text-muted-foreground shrink-0" />
             {editing ? (
@@ -168,7 +174,7 @@ export default function CustomerProfilePage() {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>Account type: <span className="text-foreground font-medium">Customer</span></p>
-          <p>Sign-in method: <span className="text-foreground font-medium">Google</span></p>
+          <p>Sign-in method: <span className="text-foreground font-medium">{profile?.user.googleId ? "Google" : "Email and password"}</span></p>
         </CardContent>
       </Card>
     </div>

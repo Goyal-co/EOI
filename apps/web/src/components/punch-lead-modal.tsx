@@ -33,6 +33,7 @@ type AvailableProject = {
   name: string;
   location: string;
   eoiStatus: string;
+  eoiFormFiller?: "CUSTOMER" | "CP" | null;
   action: "EOI" | "LEAD_ONLY";
 };
 
@@ -41,6 +42,7 @@ interface PunchLeadModalProps {
   onOpenChange: (open: boolean) => void;
   projectId: string;
   projectName: string;
+  reactivate?: boolean;
   initialLead?: Pick<
     LeadCreateInput,
     "customerName" | "mobile" | "email" | "configuration" | "fosName" | "budget" | "city" | "notes"
@@ -71,6 +73,7 @@ export function PunchLeadModal({
   onOpenChange,
   projectId,
   projectName,
+  reactivate = false,
   initialLead,
   onMapToProject,
 }: PunchLeadModalProps) {
@@ -291,7 +294,6 @@ export function PunchLeadModal({
     if (selectedMapProject.action === "EOI") {
       if (onMapToProject) {
         onMapToProject(selectedMapProject, seed);
-        handleClose(false);
         return;
       }
       handleClose(false);
@@ -335,6 +337,7 @@ export function PunchLeadModal({
           projectId: activeProjectId,
           intentType: "LEAD_ONLY",
           sendConfirmation: wantsConfirmation,
+          ...(reactivate ? { reactivate: true } : {}),
         }),
       });
       const data = await parsePartnerApiResponse(res);

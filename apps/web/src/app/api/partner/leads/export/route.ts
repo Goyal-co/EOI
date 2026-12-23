@@ -3,13 +3,7 @@ import { withPartnerAuth, apiError, requireApprovedCP, requirePartnerOwner, with
 import { getSystemSettings } from "@/lib/services/system-settings";
 import { leadScopeWhere } from "@/lib/partner-scope";
 
-function escapeCsv(value: unknown): string {
-  const str = String(value ?? "");
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+import { escapeCsv } from "@/lib/csv";
 
 export const GET = withApiRoute("partner.leads.export.get", async () => {
   const { error, session } = await withPartnerAuth();
@@ -41,7 +35,7 @@ export const GET = withApiRoute("partner.leads.export.get", async () => {
     l.customerEmail,
     l.customerMobile,
     l.project.name,
-    l.journeyStatus,
+    l.journeyStatus === "ACTIVE" || l.journeyStatus === "DRAFT" ? "PUNCHED" : l.journeyStatus,
     l.eoi?.status || "",
     l.eoi?.referenceNumber || "",
     l.createdAt.toISOString(),

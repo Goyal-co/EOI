@@ -157,7 +157,7 @@ function AdminApprovalsContent() {
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="min-w-0">
                     <h3 className="font-semibold text-foreground">{eoi.customerName}</h3>
-                    <p className="text-sm text-muted-foreground">{eoi.customerEmail}</p>
+                    <p className="text-sm text-muted-foreground">{eoi.customerEmail?.trim() || "No email"}</p>
                     {eoi.referenceNumber && <p className="text-xs text-muted-foreground mt-0.5">{eoi.referenceNumber}</p>}
                   </div>
                   <StatusBadge status={eoi.status} />

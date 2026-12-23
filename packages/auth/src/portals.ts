@@ -331,12 +331,22 @@ export function redirectUrlForPortal(args: {
   hostHeader?: string | null;
 }): URL {
   const { target, requestUrl, portal, hostHeader } = args;
-  if (/^https?:\/\//i.test(target)) return new URL(target);
+  const request = new URL(requestUrl);
+  const host = (hostHeader || request.host || "").split(",")[0].trim();
+  const pathRouted = Boolean(host) && (isPathRoutingHost(host) || !resolvePortalFromHost(host));
+  const sameHost = pathRouted ? `${request.protocol}//${host}` : requestUrl;
+  if (/^https?:\/\//i.test(target)) {
+    const absolute = new URL(target);
+    if (pathRouted) {
+      return new URL(`${absolute.pathname}${absolute.search}${absolute.hash}`, sameHost);
+    }
+    return absolute;
+  }
   if (portal) {
     const origin = originForPortal(portal, hostHeader);
     if (origin) return new URL(target.startsWith("/") ? target : `/${target}`, origin);
   }
-  return new URL(target, requestUrl);
+  return new URL(target, sameHost);
 }
 
 export function getPortalHomeHref(kind: PortalKind): string {

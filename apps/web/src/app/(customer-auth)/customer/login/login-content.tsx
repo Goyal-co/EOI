@@ -66,7 +66,9 @@ export default function CustomerLoginContent() {
         setFormError(ERROR_MESSAGES.CredentialsSignin);
         return;
       }
-      window.location.href = result?.url || "/customer/welcome";
+      const next = result?.url ? new URL(result.url, window.location.origin) : null;
+      const nextPath = next ? `${next.pathname}${next.search}` : "/customer/welcome";
+      window.location.href = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/customer/welcome";
     } catch {
       setFormError(ERROR_MESSAGES.Default);
     } finally {

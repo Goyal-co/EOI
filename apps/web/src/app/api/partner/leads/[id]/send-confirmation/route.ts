@@ -1,4 +1,5 @@
 import { prisma } from "@goyal/db";
+import { generateInviteToken } from "@goyal/auth";
 import { withPartnerAuth, apiResponse, apiError, requireApprovedCP, withApiRoute } from "@/lib/api";
 import { getCustomerConfirmUrl, NotificationService } from "@goyal/email";
 import { getSMSProvider } from "@goyal/integrations";
@@ -27,25 +28,19 @@ export const POST = withApiRoute("partner.leads.send-confirmation", async (_req:
   if (!lead.customerEmail.trim()) {
     return apiError("This lead has no customer email. Add an email on the lead, then send confirmation.", 400);
   }
-  if (!lead.inviteToken) return apiError("This lead has no confirmation link. Punch the customer again, then send confirmation.", 400);
   if (lead.confirmationStatus === "ACCEPTED") {
     return apiError("This customer already accepted confirmation. You do not need to send it again.", 409);
   }
   if (lead.confirmationStatus === "REJECTED") {
     return apiError("This customer rejected the association. Punch a new lead if you need to register them again.", 409);
   }
+  if (!["ACTIVE", "DRAFT", "CONFIRMATION_PENDING"].includes(lead.journeyStatus)) {
+    return apiError("Confirmation can only be sent for a punched lead that is still open.", 409);
+  }
 
-  const acceptUrl = getCustomerConfirmUrl(lead.inviteToken, "accept");
-  const rejectUrl = getCustomerConfirmUrl(lead.inviteToken, "reject");
-
-  await prisma.lead.update({
-    where: { id: lead.id },
-    data: {
-      journeyStatus: "CONFIRMATION_PENDING",
-      confirmationStatus: "PENDING",
-      confirmationSentAt: new Date(),
-    },
-  });
+  const inviteToken = lead.inviteToken || generateInviteToken();
+  const acceptUrl = getCustomerConfirmUrl(inviteToken, "accept");
+  const rejectUrl = getCustomerConfirmUrl(inviteToken, "reject");
 
   const emailResult = await NotificationService.notifyCustomerConfirmation({
     customerEmail: lead.customerEmail,
@@ -62,6 +57,22 @@ export const POST = withApiRoute("partner.leads.send-confirmation", async (_req:
   });
 
   const emailSent = !!emailResult.success && !emailResult.skipped && !emailResult.mocked;
+
+  if (emailSent || emailResult.mocked) {
+    await prisma.lead.updateMany({
+      where: {
+        id: lead.id,
+        journeyStatus: { in: ["ACTIVE", "DRAFT", "CONFIRMATION_PENDING"] },
+      },
+      data: {
+        inviteToken,
+        journeyStatus: "CONFIRMATION_PENDING",
+        confirmationStatus: "PENDING",
+        confirmationSentAt: new Date(),
+        inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+  }
 
   if (emailSent) {
     const sms = getSMSProvider();

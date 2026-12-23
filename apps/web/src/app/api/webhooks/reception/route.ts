@@ -127,7 +127,15 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
       include,
     });
     if (leads.length === 0 && (projectId || projectName)) {
-      leads = await prisma.lead.findMany({ where: crmWhere, include });
+      const unscoped = await prisma.lead.findMany({ where: crmWhere, include });
+      if (unscoped.length > 1) {
+        return apiError(
+          "Multiple leads matched. Send eoiCpLeadId or the punched projectId to identify the particular lead.",
+          409,
+          "AMBIGUOUS_LEAD",
+        );
+      }
+      leads = unscoped;
     }
     matchedByExactId = leads.length === 1;
   }
@@ -143,7 +151,15 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
       include,
     });
     if (leads.length === 0 && (projectId || projectName)) {
-      leads = await prisma.lead.findMany({ where: publicWhere, include });
+      const unscoped = await prisma.lead.findMany({ where: publicWhere, include });
+      if (unscoped.length > 1) {
+        return apiError(
+          "Multiple leads matched. Send eoiCpLeadId or the punched projectId to identify the particular lead.",
+          409,
+          "AMBIGUOUS_LEAD",
+        );
+      }
+      leads = unscoped;
     }
   }
 
@@ -161,7 +177,15 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
       include,
     });
     if (leads.length === 0 && (projectId || projectName)) {
-      leads = await prisma.lead.findMany({ where: mobileWhere, include });
+      const unscoped = await prisma.lead.findMany({ where: mobileWhere, include });
+      if (unscoped.length > 1) {
+        return apiError(
+          "Multiple leads matched. Send eoiCpLeadId or the punched projectId to identify the particular lead.",
+          409,
+          "AMBIGUOUS_LEAD",
+        );
+      }
+      leads = unscoped;
     }
   }
 
@@ -176,7 +200,7 @@ export const POST = withApiRoute("webhooks.reception", async (req: Request) => {
       return apiError("No lead association found for the provided cpId", 404);
     }
     leads = scoped;
-    matchedByExactId = true;
+    if (leads.length === 1) matchedByExactId = true;
   }
 
   if (leads.length > 1 && !matchedByExactId) {

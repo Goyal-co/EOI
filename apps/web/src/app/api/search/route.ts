@@ -1,5 +1,6 @@
 import { prisma } from "@goyal/db";
 import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
+import { leadScopeWhere } from "@/lib/partner-scope";
 import type { UserRole } from "@goyal/types";
 
 interface SearchResult {
@@ -101,7 +102,7 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
     );
   }
 
-  if (role === "CHANNEL_PARTNER" && session!.user.cpId) {
+  if ((role === "CHANNEL_PARTNER" || role === "CP_TEAM_MEMBER") && session!.user.cpId) {
     const cpId = session!.user.cpId;
     const [projects, leads] = await Promise.all([
       prisma.cPProjectAccess.findMany({
@@ -112,11 +113,16 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
       prisma.lead.findMany({
         where: {
           cpId,
+          AND: [
+            leadScopeWhere(session!),
+            {
           OR: [
             { customerName: { contains: q, mode: "insensitive" } },
             { customerEmail: { contains: q, mode: "insensitive" } },
             { customerMobile: { contains: q } },
             { leadId: { contains: q, mode: "insensitive" } },
+          ],
+            },
           ],
         },
         take: 5,
@@ -126,7 +132,7 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
 
     results.push(
       ...projects.map((a) => ({ type: "project", id: a.project.id, label: a.project.name, href: `/partner/projects/${a.project.id}` })),
-      ...leads.map((l) => ({ type: "lead", id: l.id, label: l.customerName, href: "/partner/leads" })),
+      ...leads.map((l) => ({ type: "lead", id: l.id, label: l.customerName, href: `/partner/leads?search=${encodeURIComponent(l.customerName)}` })),
     );
   }
 

@@ -45,13 +45,19 @@ export const POST = withApiRoute("uploads.create", async (req: Request) => {
 
   const folder = DocumentService.getScopedFolder(role, session!.user.id, type);
   const body = Buffer.from(await file.arrayBuffer());
-  const stored = await DocumentService.uploadBuffer({
-    fileName: file.name,
-    mimeType,
-    folder,
-    body,
-    size: file.size,
-  });
+  let stored: Awaited<ReturnType<typeof DocumentService.uploadBuffer>>;
+  try {
+    stored = await DocumentService.uploadBuffer({
+      fileName: file.name,
+      mimeType,
+      folder,
+      body,
+      size: file.size,
+    });
+  } catch (cause) {
+    console.error("[uploads] storage write failed:", cause);
+    return apiError("File storage is unavailable right now. Try uploading the file again in a moment.", 503, "STORAGE_UNAVAILABLE");
+  }
 
   return apiResponse({
     fileUrl: stored.fileUrl,

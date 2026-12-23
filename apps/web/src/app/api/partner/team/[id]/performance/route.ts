@@ -25,8 +25,10 @@ export const GET = withApiRoute("partner.team.performance", async (req: Request,
   const url = new URL(req.url);
   const fromDate = url.searchParams.get("fromDate");
   const toDate = url.searchParams.get("toDate");
-  const from = fromDate ? new Date(fromDate) : undefined;
-  const to = toDate ? new Date(toDate) : undefined;
+  const parsedFrom = fromDate ? new Date(fromDate.includes("T") ? fromDate : `${fromDate}T00:00:00`) : undefined;
+  const parsedTo = toDate ? new Date(toDate.includes("T") ? toDate : `${toDate}T00:00:00`) : undefined;
+  const from = parsedFrom && !Number.isNaN(parsedFrom.getTime()) ? parsedFrom : undefined;
+  const to = parsedTo && !Number.isNaN(parsedTo.getTime()) ? parsedTo : undefined;
   if (to) to.setHours(23, 59, 59, 999);
 
   const performance = await computeTeamMemberPerformance(cpId, id, from, to);

@@ -487,7 +487,7 @@ export async function batchResolvePartnerLockStates(params: {
     const historical = cpHistorical.find(
       (r) =>
         r.customerMobile === identity.mobile
-        || r.customerEmail.trim().toLowerCase() === identity.email,
+        || (Boolean(identity.email) && r.customerEmail.trim().toLowerCase() === identity.email),
     );
     result.set(
       key,
@@ -512,6 +512,7 @@ export async function getIdentityPunchContext(
   cpId: string,
   mobile: string,
   email: string,
+  options?: { includeMapped?: boolean },
 ): Promise<IdentityPunchContext> {
   const now = new Date();
   const emailLower = optionalCustomerEmail(email);
@@ -527,6 +528,7 @@ export async function getIdentityPunchContext(
             name: true,
             location: true,
             eoiStatus: true,
+            eoiFormFiller: true,
             status: true,
           },
         },
@@ -560,13 +562,16 @@ export async function getIdentityPunchContext(
     .map((access) => access.project)
     .filter((project) => project.status === "ACTIVE" || project.status === "UPCOMING");
 
+  const canRenewMapped = Boolean(options?.includeMapped)
+    && partnerLockStateFromEval(cpId, lockEval, now, null, policy).canActivate;
   const availableProjects = punchableProjects
-    .filter((project) => !existingProjectIds.has(project.id))
+    .filter((project) => canRenewMapped || !existingProjectIds.has(project.id))
     .map((project) => ({
       id: project.id,
       name: project.name,
       location: project.location,
       eoiStatus: project.eoiStatus,
+      eoiFormFiller: project.eoiFormFiller,
       action: (project.eoiStatus === "OPEN" ? "EOI" : "LEAD_ONLY") as "EOI" | "LEAD_ONLY",
     }));
 

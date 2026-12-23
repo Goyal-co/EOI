@@ -87,6 +87,15 @@ export function withApiRoute<T extends (req: any, ctx?: any) => Promise<Response
         }
         return res;
       } catch (cause) {
+        if (cause instanceof SyntaxError && /JSON/i.test(cause.message)) {
+          return NextResponse.json(
+            {
+              error: "The request could not be read. Refresh the page and try again.",
+              code: "INVALID_JSON",
+            },
+            { status: 400 },
+          );
+        }
         logServerError(
           scope,
           "Unhandled route error",

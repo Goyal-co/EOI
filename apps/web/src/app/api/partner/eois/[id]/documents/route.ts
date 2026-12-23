@@ -54,10 +54,6 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
   );
   if (validationError) return apiError(validationError);
 
-  await prisma.document.deleteMany({
-    where: { eoiId: eoi.id, type: parsed.data.type },
-  });
-
   const doc = await prisma.document.create({
     data: {
       eoiId: eoi.id,
@@ -68,6 +64,9 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
       fileSize: parsed.data.fileSize,
       mimeType: mime,
     },
+  });
+  await prisma.document.deleteMany({
+    where: { eoiId: eoi.id, type: parsed.data.type, id: { not: doc.id } },
   });
 
   if (parsed.data.type === "CHEQUE") {

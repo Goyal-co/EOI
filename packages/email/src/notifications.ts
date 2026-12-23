@@ -56,7 +56,7 @@ export class NotificationService {
   }
 
   static async emit(params: {
-    userId: string;
+    userId?: string;
     type: NotificationType;
     title: string;
     body: string;
@@ -65,7 +65,7 @@ export class NotificationService {
     email?: { to: string; subject: string; html: string };
     emailType?: string;
   }) {
-    if (await shouldCreateInAppNotification(params.userId, params.type)) {
+    if (params.userId && (await shouldCreateInAppNotification(params.userId, params.type))) {
       await prisma.notification.create({
         data: {
           userId: params.userId,
@@ -615,7 +615,7 @@ export class NotificationService {
   }
 
   static async notifyCustomerEOISubmitted(params: {
-    customerUserId: string;
+    customerUserId?: string;
     customerEmail: string;
     customerName: string;
     projectName: string;
@@ -738,7 +738,7 @@ export class NotificationService {
   }
 
   static async notifyEOIApproved(params: {
-    customerUserId: string;
+    customerUserId?: string;
     customerEmail: string;
     customerName: string;
     projectName: string;
@@ -784,7 +784,7 @@ export class NotificationService {
   }
 
   static async notifyEOIRejected(params: {
-    customerUserId: string;
+    customerUserId?: string;
     customerEmail: string;
     customerName: string;
     projectName: string;

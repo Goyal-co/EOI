@@ -14,7 +14,13 @@ export const GET = withApiRoute("admin.leads.get", async (req: Request) => {
   const leads = await prisma.lead.findMany({
     where: {
       ...(projectId ? { projectId } : {}),
-      ...(status ? { journeyStatus: status as never } : {}),
+      ...(status === "ACTIVE" || status === "PUNCHED"
+        ? { journeyStatus: { in: ["ACTIVE", "DRAFT"] as never } }
+        : status && ["CONFIRMATION_PENDING", "DRAFT", "SUBMITTED", "APPROVED", "BOOKED", "REJECTED", "CORRECTION_PENDING", "LEAD_CONFIRMED"].includes(status)
+          ? { journeyStatus: status as never }
+          : status
+            ? { id: "__invalid_status__" }
+            : {}),
       ...(cpId ? { cpId } : {}),
       ...(intentType === "EOI" || intentType === "LEAD_ONLY"
         ? { intentType: intentType as "EOI" | "LEAD_ONLY" }

@@ -69,16 +69,16 @@ function PartnerEOIsContent() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return allEois;
     return allEois.filter((eoi) =>
-      eoi.lead.customerName.toLowerCase().includes(q) ||
-      eoi.lead.customerEmail.toLowerCase().includes(q) ||
-      eoi.project.name.toLowerCase().includes(q) ||
+      (eoi.lead.customerName || "").toLowerCase().includes(q) ||
+      (eoi.lead.customerEmail || "").toLowerCase().includes(q) ||
+      (eoi.project.name || "").toLowerCase().includes(q) ||
       eoi.confirmationNumber?.toLowerCase().includes(q) ||
       eoi.referenceNumber?.toLowerCase().includes(q)
     );
   }, [allEois, searchQuery]);
 
   const openCorrection = (eoi: EOI) => {
-    if (eoi.filledBy !== "CP" || eoi.status !== "CORRECTION_REQUESTED") return;
+    if (eoi.filledBy !== "CP" || !["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(eoi.status)) return;
     setSelected(eoi);
     const existingEoi = eoi.documents?.find((d) => d.type === "EOI_DOCUMENT");
     const existingCheque = eoi.documents?.find((d) => d.type === "CHEQUE");
@@ -220,7 +220,7 @@ function PartnerEOIsContent() {
                 key={eoi.id}
                 className={cn(
                   "p-5",
-                  eoi.filledBy === "CP" && eoi.status === "CORRECTION_REQUESTED" && "cursor-pointer ring-1 ring-amber-300",
+                  eoi.filledBy === "CP" && ["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(eoi.status) && "cursor-pointer ring-1 ring-amber-300",
                 )}
                 onClick={() => openCorrection(eoi)}
               >
@@ -232,12 +232,12 @@ function PartnerEOIsContent() {
                   <StatusBadge status={eoi.status} />
                 </div>
                 <div className="space-y-1.5 text-sm text-muted-foreground">
-                  <p className="truncate">{eoi.lead.customerEmail}</p>
+                  <p className="truncate">{eoi.lead.customerEmail?.trim() || "No email"}</p>
                   <p>Created {formatDate(eoi.createdAt)}</p>
                   {eoi.filledBy === "CP" && (
                     <p className="text-xs font-medium text-amber-800">CP-submitted</p>
                   )}
-                  {eoi.status === "CORRECTION_REQUESTED" && eoi.filledBy === "CP" && (
+                  {eoi.filledBy === "CP" && ["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(eoi.status) && (
                     <p className="text-xs font-medium text-amber-900">Tap to fix documents &amp; resubmit</p>
                   )}
                   {eoi.confirmationNumber && (
@@ -254,7 +254,7 @@ function PartnerEOIsContent() {
                   { key: "customer", header: "Customer", render: (row) => (
                     <div>
                       <p className="font-medium">{row.lead.customerName}</p>
-                      <p className="text-xs text-muted-foreground">{row.lead.customerEmail}</p>
+                      <p className="text-xs text-muted-foreground">{row.lead.customerEmail?.trim() || "No email"}</p>
                     </div>
                   )},
                   { key: "project", header: "Project", render: (row) => row.project.name },
@@ -265,7 +265,7 @@ function PartnerEOIsContent() {
                     key: "actions",
                     header: "",
                     render: (row) =>
-                      row.filledBy === "CP" && row.status === "CORRECTION_REQUESTED" ? (
+                      row.filledBy === "CP" && ["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(row.status) ? (
                         <Button variant="outline" size="sm" onClick={() => openCorrection(row)}>
                           Fix &amp; resubmit
                         </Button>

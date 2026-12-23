@@ -95,7 +95,9 @@ export default function InvitePage() {
           </Button>
         </Link>
         <p className="text-xs text-muted-foreground mt-4">
-          Use <strong>{data.customerEmail}</strong> and the temporary password sent to you.
+          {data.customerEmail?.trim()
+            ? <>Use <strong>{data.customerEmail}</strong> and the temporary password sent to you.</>
+            : "Sign in with your Customer Portal email, or ask your Channel Partner for help."}
         </p>
       </div>
     </PublicPageCard>

@@ -101,7 +101,7 @@ export default function PartnerProjectsPage() {
           setMapSeed(seed);
           setEoiModal({ open: false, projectId: "", projectName: "" });
           if (project.action === "EOI") {
-            setEoiModal({ open: true, projectId: project.id, projectName: project.name });
+            setEoiModal({ open: true, projectId: project.id, projectName: project.name, eoiFormFiller: project.eoiFormFiller || undefined });
           } else {
             setPunchModal({ open: true, projectId: project.id, projectName: project.name });
           }
@@ -120,7 +120,7 @@ export default function PartnerProjectsPage() {
           setMapSeed(seed);
           setPunchModal({ open: false, projectId: "", projectName: "" });
           if (project.action === "EOI") {
-            setEoiModal({ open: true, projectId: project.id, projectName: project.name });
+            setEoiModal({ open: true, projectId: project.id, projectName: project.name, eoiFormFiller: project.eoiFormFiller || undefined });
           } else {
             setPunchModal({ open: true, projectId: project.id, projectName: project.name });
           }

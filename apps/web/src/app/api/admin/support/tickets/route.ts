@@ -12,7 +12,11 @@ export const GET = withApiRoute("admin.support.tickets.list", async (req: Reques
 
   const tickets = await prisma.supportTicket.findMany({
     where: {
-      ...(status && status !== "ALL" ? { status: status as "OPEN" | "IN_PROGRESS" | "RESOLVED" } : {}),
+      ...(status && ["OPEN", "IN_PROGRESS", "RESOLVED"].includes(status)
+        ? { status: status as "OPEN" | "IN_PROGRESS" | "RESOLVED" }
+        : status && status !== "ALL"
+          ? { id: "__invalid_status__" }
+          : {}),
     },
     include: {
       cp: {

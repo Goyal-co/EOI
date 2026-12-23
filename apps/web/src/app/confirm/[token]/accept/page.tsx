@@ -133,14 +133,18 @@ export default function ConfirmAcceptPage() {
             <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-left">
               <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
                 <Mail className="h-4 w-4" />
-                {result.passwordEmailed === false
-                  ? "Check your mail for your login ID"
-                  : "Check your mail for your ID and password"}
+                {result.emailSent === false
+                  ? "Customer Portal login is ready"
+                  : result.passwordEmailed === false
+                    ? "Check your mail for your login ID"
+                    : "Check your mail for your ID and password"}
               </div>
               <p className="mt-2 text-xs text-amber-800">
-                {result.passwordEmailed === false
-                  ? "We have emailed your Customer Portal login ID. Sign in with your existing password, or reset it from the login page."
-                  : `We have emailed your Customer Portal login ID and password${
+                {result.emailSent === false
+                  ? "The login email could not be delivered. Use Forgot Password on the Customer Portal login page to set a password and complete your EOI form."
+                  : result.passwordEmailed === false
+                    ? "We have emailed your Customer Portal login ID. Sign in with your existing password, or reset it from the login page."
+                    : `We have emailed your Customer Portal login ID and password${
                       result.customerEmail ? ` to ${result.customerEmail}` : ""
                     }. Use them to sign in and complete your EOI form.`}
               </p>

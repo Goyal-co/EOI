@@ -47,6 +47,7 @@ type AvailableProject = {
   name: string;
   location: string;
   eoiStatus: string;
+  eoiFormFiller?: "CUSTOMER" | "CP" | null;
   action: "EOI" | "LEAD_ONLY";
 };
 
@@ -57,6 +58,7 @@ interface SubmitEOIModalProps {
   projectName: string;
   /** When known from parent, avoids racing slim projects fetch */
   eoiFormFiller?: "CUSTOMER" | "CP" | null;
+  reactivate?: boolean;
   initialLead?: Pick<
     LeadCreateInput,
     "customerName" | "mobile" | "email" | "configuration" | "fosName" | "budget" | "city" | "notes"
@@ -87,6 +89,7 @@ export function SubmitEOIModal({
   projectId,
   projectName,
   eoiFormFiller: eoiFormFillerProp,
+  reactivate = false,
   initialLead,
   onMapToProject,
 }: SubmitEOIModalProps) {
@@ -140,7 +143,7 @@ export function SubmitEOIModal({
     [slimProjects, activeProjectId],
   );
   const resolvedFiller =
-    eoiFormFillerProp
+    (activeProjectId === projectId ? eoiFormFillerProp : null)
     ?? activeProject?.eoiFormFiller
     ?? (slimLoading || !slimProjects ? null : "CUSTOMER");
   const fillerReady = resolvedFiller !== null;
@@ -261,14 +264,6 @@ export function SubmitEOIModal({
     if (mobileError) nextErrors.mobile = mobileError;
     const emailError = emailFieldError(form.email);
     if (emailError) nextErrors.email = emailError;
-    if (
-      Array.isArray(activeUnitPreferences)
-      && activeUnitPreferences.length > 0
-      && (form.configuration?.length ?? 0) < 1
-    ) {
-      nextErrors.configuration = "Select a unit preference.";
-    }
-    if ((form.fosName?.trim().length ?? 0) < 1) nextErrors.fosName = "Enter the field officer (FOS) name.";
     setFieldErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -339,7 +334,6 @@ export function SubmitEOIModal({
     if (selectedMapProject.action === "LEAD_ONLY") {
       if (onMapToProject) {
         onMapToProject(selectedMapProject, seed);
-        handleClose(false);
         return;
       }
       handleClose(false);
@@ -379,6 +373,7 @@ export function SubmitEOIModal({
         projectId: activeProjectId,
         intentType: "EOI",
         sendConfirmation: isCpFilled ? false : sendConfirmation,
+        ...(reactivate ? { reactivate: true } : {}),
       };
       if (isCpFilled) {
         if (!validateDocuments() || !eoiDocument || !chequeDocument) {
@@ -471,7 +466,13 @@ export function SubmitEOIModal({
       void qc.invalidateQueries({ queryKey: ["partner", "leads"] });
       void qc.invalidateQueries({ queryKey: ["partner", "eois"] });
       void qc.invalidateQueries({ queryKey: ["partner", "analytics"] });
-      if (isCpFilled || data.cpEoiSubmitted) {
+      if (isCpFilled && !data.cpEoiSubmitted) {
+        addToast({
+          type: "warning",
+          title: "Lead punched — EOI not submitted",
+          message: "The lead was punched, but the EOI documents could not be submitted. Open My EOIs and submit them again.",
+        });
+      } else if (data.cpEoiSubmitted) {
         addToast({
           type: "success",
           title: "EOI submitted",
@@ -613,7 +614,7 @@ export function SubmitEOIModal({
               error={attemptedContinue ? fieldErrors.email : undefined}
             />
             <Input
-              label="FOS Name"
+              label="FOS Name (optional)"
               value={form.fosName || ""}
               onChange={(e) => setForm({ ...form, fosName: e.target.value })}
               placeholder="Field officer name"
@@ -632,7 +633,6 @@ export function SubmitEOIModal({
               onBudgetChange={(budget) =>
                 setForm((current) => ({ ...current, budget }))
               }
-              configurationRequired
               unitPreferences={activeUnitPreferences}
             />
             <Input

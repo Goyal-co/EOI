@@ -9,15 +9,21 @@ export async function ensureCustomerCredentials(params: {
   mobile: string;
 }): Promise<{ password?: string; created: boolean; userId: string }> {
   const email = params.email.trim().toLowerCase();
+  if (!email) {
+    throw new Error("A customer email is required to create a customer login");
+  }
 
-  const existing = await prisma.user.findUnique({
-    where: { email },
+  const existing = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
     include: { customerProfile: true },
   });
 
   if (existing) {
     if (existing.role !== "CUSTOMER") {
       throw new Error("This email is registered under a different portal role");
+    }
+    if (existing.status === "INACTIVE") {
+      throw new Error("This customer account is inactive");
     }
     const password = existing.passwordHash
       ? undefined
@@ -43,8 +49,8 @@ export async function ensureCustomerCredentials(params: {
       await prisma.customer.update({
         where: { id: existing.customerProfile.id },
         data: {
-          fullName: params.name || existing.customerProfile.fullName,
-          mobile: params.mobile || existing.customerProfile.mobile,
+          fullName: existing.customerProfile.fullName || params.name,
+          mobile: existing.customerProfile.mobile || params.mobile,
         },
       });
     }

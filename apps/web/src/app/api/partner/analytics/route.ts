@@ -4,7 +4,16 @@ import { computeGrowth, getPeriodWindows, dateRangeFilter } from "@/lib/analytic
 import { getSystemSettings } from "@/lib/services/system-settings";
 import { leadScopeWhere, eoiScopeWhere } from "@/lib/partner-scope";
 
-export const GET = withApiRoute("partner.analytics.get", async () => {
+function dayBound(value: string | null, end: boolean): Date | null {
+  if (!value) return null;
+  const date = new Date(value.includes("T") ? value : `${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  if (end) date.setHours(23, 59, 59, 999);
+  else date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+export const GET = withApiRoute("partner.analytics.get", async (req: Request) => {
   const { error, session } = await withPartnerAuth();
   if (error) return error;
   const cpError = await requireApprovedCP(session!);
@@ -16,11 +25,37 @@ export const GET = withApiRoute("partner.analytics.get", async () => {
   }
 
   const cpId = session!.user.cpId!;
+  const { searchParams } = new URL(req.url);
+  const projectId = searchParams.get("projectId")?.trim() || "";
+  const fosName = searchParams.get("fosName")?.trim() || "";
+  const from = dayBound(searchParams.get("fromDate"), false);
+  const to = dayBound(searchParams.get("toDate"), true);
+  const createdAt = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  const scoped = {
+    ...(projectId ? { projectId } : {}),
+    ...(fosName ? { fosName: { equals: fosName, mode: "insensitive" as const } } : {}),
+    ...(from || to ? { createdAt } : {}),
+  };
   const { currentStart, currentEnd, previousStart, previousEnd } = getPeriodWindows();
-  const currentRange = dateRangeFilter(currentStart, currentEnd);
-  const previousRange = dateRangeFilter(previousStart, previousEnd);
-  const cpFilter = { cpId, ...leadScopeWhere(session!) };
-  const eoiFilter = { cpId, ...eoiScopeWhere(session!) };
+  const currentRange = {
+    gte: from && from > currentStart ? from : currentStart,
+    lte: to && to < currentEnd ? to : currentEnd,
+  };
+  const previousRange = {
+    gte: from && from > previousStart ? from : previousStart,
+    lte: to && to < previousEnd ? to : previousEnd,
+  };
+  const cpFilter = { cpId, ...leadScopeWhere(session!), ...scoped };
+  const eoiFilter = {
+    cpId,
+    ...eoiScopeWhere(session!),
+    ...(projectId ? { projectId } : {}),
+    ...(fosName ? { lead: { ...(eoiScopeWhere(session!).lead || {}), fosName: { equals: fosName, mode: "insensitive" as const } } } : {}),
+    ...(from || to ? { createdAt } : {}),
+  };
 
   const [
     leads,
@@ -70,13 +105,13 @@ export const GET = withApiRoute("partner.analytics.get", async () => {
     prisma.lead.count({ where: { ...cpFilter, journeyStatus: "CORRECTION_PENDING", createdAt: currentRange } }),
     prisma.lead.count({ where: { ...cpFilter, journeyStatus: "CORRECTION_PENDING", createdAt: previousRange } }),
     prisma.eOI.count({
-      where: { ...eoiFilter, status: { in: ["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CLOSED"] } },
+      where: { ...eoiFilter, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
     }),
     prisma.eOI.count({
-      where: { ...eoiFilter, submittedAt: currentRange, status: { notIn: ["PENDING_SUBMISSION", "DRAFT"] } },
+      where: { ...eoiFilter, submittedAt: currentRange, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
     }),
     prisma.eOI.count({
-      where: { ...eoiFilter, submittedAt: previousRange, status: { notIn: ["PENDING_SUBMISSION", "DRAFT"] } },
+      where: { ...eoiFilter, submittedAt: previousRange, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
     }),
     prisma.eOI.count({ where: { ...eoiFilter, status: "APPROVED" } }),
     prisma.eOI.count({ where: { ...eoiFilter, status: "APPROVED", approvedAt: currentRange } }),

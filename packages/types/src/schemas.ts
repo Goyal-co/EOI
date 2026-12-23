@@ -111,6 +111,7 @@ export const leadCreateSchema = z.object({
   city: z.string().optional(),
   notes: z.string().optional(),
   sendConfirmation: z.boolean().optional(),
+  reactivate: z.boolean().optional(),
   intentType: z.enum(["EOI", "LEAD_ONLY"]).optional(),
   /** CP-filled EOI: attach uploaded file URLs and submit immediately */
   submitAsCpEoi: z.boolean().optional(),
@@ -128,9 +129,12 @@ export const eoiPersonalDetailsSchema = z.object({
   fullName: z.string().min(2),
   dob: z.string().min(1),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]),
-  mobile: z.string().regex(/^[6-9]\d{9}$/),
-  email: z.string().email(),
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/),
+  mobile: z.string().trim().min(1).max(20),
+  email: z.union([z.literal(""), z.string().email()]).optional(),
+  panNumber: z.preprocess(
+    (val) => (typeof val === "string" ? val.trim().toUpperCase() : val),
+    z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/),
+  ),
   aadhaarNumber: z.string().regex(/^\d{12}$/),
 });
 
@@ -173,8 +177,9 @@ export const approvalActionSchema = z.object({
 
 export const customerProfileSchema = z.object({
   fullName: z.string().min(2),
-  mobile: z.string().regex(/^[6-9]\d{9}$/),
-  email: z.string().email(),
+  mobile: z.string().trim().min(1),
+  email: z.union([z.literal(""), z.string().email()]).optional(),
+  panNumber: z.string().optional(),
 });
 
 export const confirmActionSchema = z.object({
@@ -310,7 +315,10 @@ export const leadPatchSchema = z.object({
     .optional(),
   email: z.preprocess(
     (val) => (typeof val === "string" ? normalizeEmail(val) : val),
-    z.string().email("Enter a valid customer email address, for example name@email.com.").optional(),
+    z.union([
+      z.literal(""),
+      z.string().email("Enter a valid customer email address, for example name@email.com."),
+    ]).optional(),
   ),
   mobile: z
     .string()

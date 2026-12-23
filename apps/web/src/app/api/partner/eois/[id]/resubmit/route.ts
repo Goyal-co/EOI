@@ -27,8 +27,8 @@ export const POST = withApiRoute("partner.eois.resubmit", async (
   if (eoi.filledBy !== "CP") {
     return apiError("Only Channel Partner EOIs can be resubmitted from the partner portal. Ask the customer to correct their EOI form.", 400);
   }
-  if (eoi.status !== "CORRECTION_REQUESTED") {
-    return apiError("This EOI is not awaiting correction. Wait until admin requests a correction, then resubmit.", 400);
+  if (!["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(eoi.status)) {
+    return apiError("This EOI is not awaiting submission. Wait until admin requests a correction, then resubmit.", 400);
   }
 
   const types = new Set(eoi.documents.map((d) => d.type));
@@ -41,8 +41,9 @@ export const POST = withApiRoute("partner.eois.resubmit", async (
     toStatus: "SUBMITTED",
     actorId: session!.user.id,
     chequeUploaded: true,
-    expectedStatus: "CORRECTION_REQUESTED",
+    expectedStatus: eoi.status,
   });
 
-  return apiResponse(updated);
+  const { formData: _formData, ...visible } = updated;
+  return apiResponse(visible);
 });

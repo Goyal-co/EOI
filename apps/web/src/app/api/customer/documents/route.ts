@@ -37,22 +37,38 @@ export const POST = withApiRoute("customer.documents.post", async (req: Request)
     );
   }
 
+  if (!["PENDING_SUBMISSION", "DRAFT", "CORRECTION_REQUESTED"].includes(eoi.status)) {
+    return apiError("Documents cannot be changed after this EOI has been submitted.", 409);
+  }
+
   const body = await req.json();
   const parsed = documentUploadSchema.safeParse(body);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
 
-  const existing = await prisma.document.findFirst({
-    where: { eoiId: eoi.id, type: parsed.data.type },
-  });
-  if (existing) {
-    await DocumentService.deleteDocument(existing.id);
+  const exists = await DocumentService.objectExists(parsed.data.fileUrl);
+  if (!exists) {
+    return apiError("The uploaded file is missing from storage. Upload it again, then save.", 400);
   }
+
+  const existing = await prisma.document.findMany({
+    where: { eoiId: eoi.id, type: parsed.data.type },
+    select: { id: true, fileUrl: true },
+  });
 
   const doc = await DocumentService.saveDocument({
     ...parsed.data,
     eoiId: eoi.id,
     skipStorageCheck: true,
   });
+  for (const previous of existing) {
+    if (previous.fileUrl === doc.fileUrl) {
+      await prisma.document.delete({ where: { id: previous.id } }).catch(() => undefined);
+      continue;
+    }
+    await DocumentService.deleteDocument(previous.id).catch((cause) => {
+      console.error("[Customer documents] previous document cleanup failed:", cause);
+    });
+  }
 
   await writeAudit({
     actorId: session!.user.id,

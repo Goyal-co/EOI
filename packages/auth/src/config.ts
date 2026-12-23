@@ -243,10 +243,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             const linkedLead = await prisma.lead.findFirst({
               where: {
                 customerEmail: { equals: email, mode: "insensitive" },
-                confirmationStatus: "ACCEPTED",
                 intentType: "EOI",
+                OR: [
+                  { confirmationStatus: "ACCEPTED" },
+                  { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+                ],
               },
               include: { eoi: true },
+              orderBy: { createdAt: "desc" },
             });
             if (!linkedLead) {
               googleWarn("google sign-in denied: customer has no accepted EOI lead", {
@@ -260,18 +264,32 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 data: { googleId: account.providerAccountId, image: user.image },
               });
             }
-            const draftableJourney = ["ACTIVE", "CONFIRMATION_PENDING"];
-            const draftableEoi = ["PENDING_SUBMISSION", "ACTIVE"];
-            if (draftableJourney.includes(linkedLead.journeyStatus)) {
-              await prisma.lead.update({
-                where: { id: linkedLead.id },
-                data: { journeyStatus: "DRAFT" },
+            if (existingUser.customerProfile) {
+              await prisma.lead.updateMany({
+                where: {
+                  customerEmail: { equals: email, mode: "insensitive" },
+                  intentType: "EOI",
+                  customerId: null,
+                  OR: [
+                    { confirmationStatus: "ACCEPTED" },
+                    { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+                  ],
+                },
+                data: { customerId: existingUser.customerProfile.id },
               });
-            }
-            if (linkedLead.eoi && draftableEoi.includes(linkedLead.eoi.status)) {
-              await prisma.eOI.update({
-                where: { id: linkedLead.eoi.id },
-                data: { status: "DRAFT" },
+              await prisma.eOI.updateMany({
+                where: {
+                  customerId: null,
+                  lead: {
+                    customerEmail: { equals: email, mode: "insensitive" },
+                    intentType: "EOI",
+                    OR: [
+                      { confirmationStatus: "ACCEPTED" },
+                      { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+                    ],
+                  },
+                },
+                data: { customerId: existingUser.customerProfile.id },
               });
             }
             return true;
@@ -292,10 +310,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const inviteLead = await prisma.lead.findFirst({
           where: {
             customerEmail: { equals: email, mode: "insensitive" },
-            confirmationStatus: "ACCEPTED",
             intentType: "EOI",
+            OR: [
+              { confirmationStatus: "ACCEPTED" },
+              { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+            ],
           },
           include: { eoi: true },
+          orderBy: { createdAt: "desc" },
         });
 
         if (inviteLead) {
@@ -323,7 +345,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 where: { id: inviteLead.id },
                 data: {
                   customerId: newUser.customerProfile.id,
-                  journeyStatus: "DRAFT",
                 },
               });
               if (inviteLead.eoi) {
@@ -331,7 +352,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                   where: { id: inviteLead.eoi.id },
                   data: {
                     customerId: newUser.customerProfile.id,
-                    status: "DRAFT",
+                    ...(["PENDING_SUBMISSION", "ACTIVE"].includes(inviteLead.eoi.status)
+                      ? { status: "DRAFT" as const }
+                      : {}),
                   },
                 });
               }

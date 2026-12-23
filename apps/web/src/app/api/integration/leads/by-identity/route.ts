@@ -48,7 +48,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
     : null;
 
   if (!identity && (mobile || email)) {
-    const found = await findLeadIdentityByContact(mobile || "0000000000", email || "");
+    const found = await findLeadIdentityByContact(mobile, email);
     if (found) {
       identity = await prisma.leadIdentity.findUnique({
         where: { id: found.id },
@@ -67,19 +67,20 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
   }
 
   if (!identity) {
+    const orphanOr = [
+      ...(leadId ? [{ id: leadId }, { leadId }] : []),
+      ...(mobile
+        ? [
+            { customerMobile: mobile },
+            ...(/^[6-9]\d{9}$/.test(mobile) ? [{ customerMobile: { endsWith: mobile } }] : []),
+          ]
+        : []),
+      ...(email ? [{ customerEmail: { equals: email, mode: "insensitive" as const } }] : []),
+    ];
     const orphanLeads = await prisma.lead.findMany({
       where: {
         journeyStatus: { not: "REJECTED" },
-        ...(leadId ? { OR: [{ id: leadId }, { leadId }] } : {}),
-        ...(mobile
-          ? {
-              OR: [
-                { customerMobile: mobile },
-                ...(/^[6-9]\d{9}$/.test(mobile) ? [{ customerMobile: { endsWith: mobile } }] : []),
-              ],
-            }
-          : {}),
-        ...(email ? { customerEmail: { equals: email, mode: "insensitive" } } : {}),
+        OR: orphanOr,
       },
       include: {
         project: { select: { id: true, name: true } },
