@@ -64,12 +64,15 @@ export default auth((req) => {
 
   const finish = (res: NextResponse) => {
     const redirected = Boolean(res.headers.get("location"));
-    if (portal && pathname !== rawPath && !redirected && res.status < 400) {
+    if (redirected) return res;
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-eoi-path", rawPath);
+    if (portal && pathname !== rawPath && res.status < 400) {
       const rewriteUrl = req.nextUrl.clone();
       rewriteUrl.pathname = pathname;
-      return NextResponse.rewrite(rewriteUrl);
+      return NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } });
     }
-    return res;
+    return NextResponse.next({ request: { headers: requestHeaders } });
   };
 
   if (rawPath === "/" || pathname === "/") {
@@ -84,13 +87,18 @@ export default auth((req) => {
   }
 
   if (isPublicRoute(pathname) || isPublicRoute(rawPath)) {
-    if (isLoggedIn && (
-      pathname === "/login"
-      || pathname === "/partner/login"
-      || pathname === "/customer/login"
-      || rawPath === "/login"
-    )) {
-      return NextResponse.redirect(toUrl(getPortalForRole(role!, host), req, portal, host));
+    if (isLoggedIn && role && req.auth?.user?.status !== "INACTIVE") {
+      const loginPath = pathname === "/login" || rawPath === "/login" ? "/login" : pathname;
+      const samePortalLogin =
+        (loginPath === "/login" && (role === "ADMIN" || role === "CP_MANAGER"))
+        || (loginPath === "/partner/login" && (role === "CHANNEL_PARTNER" || role === "CP_TEAM_MEMBER"))
+        || (loginPath === "/customer/login" && role === "CUSTOMER");
+      // A different role's session must not swallow another portal's login.
+      // Confirmation emails open /customer/login, and a partner already signed
+      // in on this origin would otherwise be sent back to the partner portal.
+      if (samePortalLogin) {
+        return NextResponse.redirect(toUrl(getPortalForRole(role, host), req, portal, host));
+      }
     }
     return finish(NextResponse.next());
   }
@@ -101,6 +109,12 @@ export default auth((req) => {
     }
     const dest = toUrl(loginForPath(pathname, portal, host), req, portal, host);
     if (search) dest.search = search;
+    return NextResponse.redirect(dest);
+  }
+
+  if (req.auth?.user?.status === "INACTIVE") {
+    const dest = toUrl(loginForPath(pathname, portal, host), req, portal, host);
+    dest.searchParams.set("error", "Inactive");
     return NextResponse.redirect(dest);
   }
 

@@ -21,7 +21,7 @@ export const POST = withApiRoute("partner.eois.resubmit", async (
   const { id } = await params;
   const eoi = await prisma.eOI.findFirst({
     where: { id, cpId: session!.user.cpId!, ...eoiScopeWhere(session!) },
-    include: { documents: { select: { type: true } } },
+    include: { documents: { select: { type: true } }, project: { select: { eoiStatus: true, status: true } } },
   });
   if (!eoi) return apiError("This EOI was not found on your partner account. Refresh My EOIs and open it again.", 404);
   if (eoi.filledBy !== "CP") {
@@ -29,6 +29,12 @@ export const POST = withApiRoute("partner.eois.resubmit", async (
   }
   if (!["CORRECTION_REQUESTED", "PENDING_SUBMISSION", "DRAFT"].includes(eoi.status)) {
     return apiError("This EOI is not awaiting submission. Wait until admin requests a correction, then resubmit.", 400);
+  }
+  if (eoi.project.status === "INACTIVE") {
+    return apiError("This project is inactive. Contact admin before resubmitting this EOI.", 400);
+  }
+  if (eoi.project.eoiStatus !== "OPEN" && eoi.status !== "CORRECTION_REQUESTED") {
+    return apiError("EOI submission is closed for this project. Contact admin if this EOI still needs to be submitted.", 400);
   }
 
   const types = new Set(eoi.documents.map((d) => d.type));

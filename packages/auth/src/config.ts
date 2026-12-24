@@ -240,15 +240,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (existingUser) {
           if (existingUser.role === "CUSTOMER") {
+            if (existingUser.status !== "ACTIVE" && existingUser.status !== "PENDING") {
+              googleWarn("google sign-in denied: customer account inactive", {
+                email: redactEmail(email),
+              });
+              return "/customer/login?error=AccessDenied";
+            }
+            const customerMobile = (existingUser.customerProfile?.mobile || "").trim();
+            const sharedEmailLead = {
+              customerEmail: { equals: email, mode: "insensitive" as const },
+              intentType: "EOI" as const,
+              ...(customerMobile ? { customerMobile: { in: [customerMobile, ""] } } : {}),
+              OR: [
+                { confirmationStatus: "ACCEPTED" as const },
+                { confirmationStatus: null, journeyStatus: { not: "REJECTED" as const } },
+              ],
+            };
             const linkedLead = await prisma.lead.findFirst({
-              where: {
-                customerEmail: { equals: email, mode: "insensitive" },
-                intentType: "EOI",
-                OR: [
-                  { confirmationStatus: "ACCEPTED" },
-                  { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
-                ],
-              },
+              where: sharedEmailLead,
               include: { eoi: true },
               orderBy: { createdAt: "desc" },
             });
@@ -267,27 +276,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             if (existingUser.customerProfile) {
               await prisma.lead.updateMany({
                 where: {
-                  customerEmail: { equals: email, mode: "insensitive" },
-                  intentType: "EOI",
+                  ...sharedEmailLead,
                   customerId: null,
-                  OR: [
-                    { confirmationStatus: "ACCEPTED" },
-                    { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
-                  ],
                 },
                 data: { customerId: existingUser.customerProfile.id },
               });
               await prisma.eOI.updateMany({
                 where: {
                   customerId: null,
-                  lead: {
-                    customerEmail: { equals: email, mode: "insensitive" },
-                    intentType: "EOI",
-                    OR: [
-                      { confirmationStatus: "ACCEPTED" },
-                      { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
-                    ],
-                  },
+                  lead: sharedEmailLead,
                 },
                 data: { customerId: existingUser.customerProfile.id },
               });
@@ -421,16 +418,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (
         process.env.NEXT_RUNTIME !== "edge"
         && token.id
-        && (token.role === "ADMIN" || token.role === "CP_MANAGER")
       ) {
-        const staff = await prisma.user.findUnique({
+        const current = await prisma.user.findUnique({
           where: { id: token.id as string },
           select: { status: true, role: true, name: true },
         });
-        if (staff) {
-          token.status = staff.status;
-          token.role = staff.role as UserRole;
-          if (staff.name) token.name = staff.name;
+        if (current) {
+          token.status = current.status;
+          token.role = current.role as UserRole;
+          if (current.name) token.name = current.name;
         } else {
           token.status = "INACTIVE";
         }

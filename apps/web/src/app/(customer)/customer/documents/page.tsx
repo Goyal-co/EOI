@@ -39,12 +39,16 @@ function CustomerDocumentsContent() {
     <div className="space-y-6">
       <PageHeader
         title="Documents"
-        description="Upload and manage your EOI supporting documents. Re-upload here if your EOI was sent back for corrections."
+        description={
+          eoi && ["PENDING_SUBMISSION", "DRAFT", "CORRECTION_REQUESTED"].includes(eoi.status)
+            ? "Upload and manage your EOI supporting documents. Re-upload here if your EOI was sent back for corrections."
+            : "View the supporting documents for your EOI. Documents cannot be changed after the EOI is submitted."
+        }
       />
 
       <CustomerDocumentUploads
         eoiId={eoiId}
-        eoiStatus={eoi?.status}
+        eoiStatus={eoi?.status || "CLOSED"}
         documents={docs}
         onPreview={handlePreview}
       />

@@ -78,7 +78,8 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
   const body = await req.json();
   const parsed = cpStatusUpdateSchema.safeParse(body);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
-  const { status, projectIds, blockReason } = parsed.data;
+  const { status, blockReason } = parsed.data;
+  const projectIds = parsed.data.projectIds ? [...new Set(parsed.data.projectIds)] : parsed.data.projectIds;
   const cp = await prisma.channelPartner.findUnique({
     where: { id },
     include: { user: true },
@@ -91,6 +92,26 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
 
   if (status === "APPROVED" && (!projectIds || projectIds.length === 0)) {
     return apiError("At least one project must be assigned when approving a channel partner");
+  }
+
+  if (projectIds?.length) {
+    const [projects, existingAccess] = await Promise.all([
+      prisma.project.findMany({
+        where: { id: { in: projectIds } },
+        select: { id: true, status: true },
+      }),
+      prisma.cPProjectAccess.findMany({
+        where: { cpId: id },
+        select: { projectId: true },
+      }),
+    ]);
+    if (projects.length !== projectIds.length) {
+      return apiError("One or more selected projects were not found. Refresh and choose projects again.", 404);
+    }
+    const alreadyAssigned = new Set(existingAccess.map((access) => access.projectId));
+    if (projects.some((project) => project.status === "INACTIVE" && !alreadyAssigned.has(project.id))) {
+      return apiError("Inactive projects cannot be newly assigned. Choose an active or upcoming project.", 400);
+    }
   }
 
   if (!status && projectIds?.length) {
@@ -151,6 +172,9 @@ export const PATCH = withApiRoute("admin.channel-partners.patch", async (req: Re
       });
 
       if (projectIds?.length) {
+        await tx.cPProjectAccess.deleteMany({
+          where: { cpId: id, projectId: { notIn: projectIds } },
+        });
         for (const projectId of projectIds) {
           await tx.cPProjectAccess.upsert({
             where: { cpId_projectId: { cpId: id, projectId } },

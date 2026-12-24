@@ -77,6 +77,7 @@ interface CPProfile {
 interface Project {
   id: string;
   name: string;
+  status?: string;
 }
 
 type TabFilter = "all" | "pending" | "blocked";
@@ -186,6 +187,7 @@ export default function AdminChannelPartnersPage() {
   const { data: projectsData } = useAdminProjects();
   const allCps = useMemo(() => (data as ChannelPartner[]) || [], [data]);
   const projects = (projectsData as Project[]) || [];
+  const assignableProjects = projects.filter((project) => project.status !== "INACTIVE");
   const qc = useQueryClient();
   const { addToast } = useToast();
 
@@ -365,6 +367,10 @@ export default function AdminChannelPartnersPage() {
       if (res.ok) {
         const data = await res.json();
         setApproveDocs(sortRegistrationDocs(data.documents || []));
+        const existingAccess = Array.isArray(data.projectAccess)
+          ? data.projectAccess.map((access: { projectId?: string }) => access.projectId).filter((id: string | undefined): id is string => Boolean(id))
+          : [];
+        if (existingAccess.length) setSelectedProjectIds(existingAccess);
       }
     } catch {
       // non-blocking — approve can continue without docs preview
@@ -749,7 +755,7 @@ export default function AdminChannelPartnersPage() {
         size="lg"
       >
         <div className="space-y-4">
-          {projects.length === 0 ? (
+          {assignableProjects.length === 0 ? (
             <p className="text-sm text-muted-foreground">No projects available.</p>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -760,14 +766,14 @@ export default function AdminChannelPartnersPage() {
                   className="text-xs font-medium text-navy hover:underline"
                   onClick={() =>
                     setBulkProjectIds(
-                      bulkProjectIds.length === projects.length ? [] : projects.map((p) => p.id),
+                      bulkProjectIds.length === assignableProjects.length ? [] : assignableProjects.map((p) => p.id),
                     )
                   }
                 >
-                  {bulkProjectIds.length === projects.length ? "Clear all" : "Select all"}
+                  {bulkProjectIds.length === assignableProjects.length ? "Clear all" : "Select all"}
                 </button>
               </div>
-              {projects.map((project) => (
+              {assignableProjects.map((project) => (
                 <label
                   key={project.id}
                   className="flex items-center gap-3 rounded-lg border border-border p-3 cursor-pointer hover:bg-blue-50"

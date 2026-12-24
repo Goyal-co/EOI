@@ -175,7 +175,9 @@ export default function ProjectDetailPage() {
         actions={
           <div className="flex items-center gap-3">
             <StatusBadge status={project.eoiStatus === "OPEN" ? "OPEN" : "CLOSED_PROJECT"} />
-            {project.eoiStatus === "OPEN" ? (
+            {project.status === "INACTIVE" ? (
+              <Button variant="outline" disabled>Project inactive</Button>
+            ) : project.eoiStatus === "OPEN" ? (
               <Button variant="gold" onClick={() => setEoiOpen(true)}>
                 Submit EOI
               </Button>

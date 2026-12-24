@@ -75,6 +75,13 @@ export const PATCH = withApiRoute("partner.team.update", async (req: Request, { 
     },
   });
 
+  if (existing.jobRole === "TEAM_LEADER" && (nextJobRole !== "TEAM_LEADER" || updated.status !== "ACTIVE")) {
+    await prisma.cPTeamMember.updateMany({
+      where: { cpId, teamLeaderId: id },
+      data: { teamLeaderId: null },
+    });
+  }
+
   if (nextJobRole === "TEAM_LEADER" && parsed.data.memberIds) {
     await prisma.cPTeamMember.updateMany({
       where: { cpId, teamLeaderId: id, jobRole: "SALES_EXECUTIVE" },
@@ -129,6 +136,12 @@ export const DELETE = withApiRoute("partner.team.delete", async (_req: Request, 
     where: { id },
     data: { status: "INACTIVE" },
   });
+  if (existing.jobRole === "TEAM_LEADER") {
+    await prisma.cPTeamMember.updateMany({
+      where: { cpId, teamLeaderId: id },
+      data: { teamLeaderId: null },
+    });
+  }
 
   if (existing.userId) {
     await prisma.user.update({

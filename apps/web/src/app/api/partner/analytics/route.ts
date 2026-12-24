@@ -36,7 +36,16 @@ export const GET = withApiRoute("partner.analytics.get", async (req: Request) =>
   };
   const scoped = {
     ...(projectId ? { projectId } : {}),
-    ...(fosName ? { fosName: { equals: fosName, mode: "insensitive" as const } } : {}),
+    ...(fosName
+      ? {
+          AND: [{
+            OR: [
+              { fosName: { equals: fosName, mode: "insensitive" as const } },
+              { teamMember: { name: { equals: fosName, mode: "insensitive" as const } } },
+            ],
+          }],
+        }
+      : {}),
     ...(from || to ? { createdAt } : {}),
   };
   const { currentStart, currentEnd, previousStart, previousEnd } = getPeriodWindows();
@@ -53,7 +62,19 @@ export const GET = withApiRoute("partner.analytics.get", async (req: Request) =>
     cpId,
     ...eoiScopeWhere(session!),
     ...(projectId ? { projectId } : {}),
-    ...(fosName ? { lead: { ...(eoiScopeWhere(session!).lead || {}), fosName: { equals: fosName, mode: "insensitive" as const } } } : {}),
+    ...(fosName
+      ? {
+          lead: {
+            ...(eoiScopeWhere(session!).lead || {}),
+            AND: [{
+              OR: [
+                { fosName: { equals: fosName, mode: "insensitive" as const } },
+                { teamMember: { name: { equals: fosName, mode: "insensitive" as const } } },
+              ],
+            }],
+          },
+        }
+      : {}),
     ...(from || to ? { createdAt } : {}),
   };
 

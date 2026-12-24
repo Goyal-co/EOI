@@ -5,7 +5,7 @@ import { EOIEngine } from "@/lib/services/eoi-engine";
 import { decryptFormData, encryptFormData } from "@/lib/services/form-data-pii";
 import { getSystemSettings } from "@/lib/services/system-settings";
 
-import { resolveCustomerEoi } from "@/lib/customer/eoi-resolver";
+import { customerEmailLeadFilter, resolveCustomerEoi } from "@/lib/customer/eoi-resolver";
 import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
 import {
   resolveRequiredDocumentTypes,
@@ -63,9 +63,10 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
   if (!resolved && !eoiIdParam) {
     const sessionEmail = (session!.user.email || "").trim().toLowerCase();
     if (!sessionEmail) return apiError("No active EOI found");
+    const contact = await customerEmailLeadFilter(session!.user.id, sessionEmail);
     const lead = await prisma.lead.findFirst({
       where: {
-        customerEmail: { equals: sessionEmail, mode: "insensitive" },
+        ...contact,
         intentType: "EOI",
         customerId: null,
         OR: [
@@ -115,8 +116,11 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
     return apiError("Corrections are not allowed for this application", 403);
   }
 
-  const currentFormData = (eoi.formData as Record<string, unknown>) || {};
-  let stepData = data as Record<string, unknown>;
+  const currentFormData = decryptFormData((eoi.formData as Record<string, unknown>) || {});
+  const previousStep = (currentFormData[step] && typeof currentFormData[step] === "object")
+    ? currentFormData[step] as Record<string, unknown>
+    : {};
+  let stepData = { ...previousStep, ...(data as Record<string, unknown>) };
 
   if (step === "personal") {
     try {
@@ -141,6 +145,12 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
   const updatedFormData = encryptFormData({ ...currentFormData, [step]: stepData });
 
   if (submit) {
+    if (eoi.project.status === "INACTIVE") {
+      return apiError("This project is inactive. Contact your channel partner before submitting this EOI.", 400);
+    }
+    if (eoi.project.eoiStatus !== "OPEN" && eoi.status !== "CORRECTION_REQUESTED") {
+      return apiError("EOI submission is closed for this project. Contact your channel partner.", 400);
+    }
     const plainForm = decryptFormData(updatedFormData);
     const personal = (plainForm.personal || {}) as Record<string, unknown>;
     const address = (plainForm.address || {}) as Record<string, unknown>;
@@ -215,7 +225,7 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
           where: { id: eoi.id },
           data: {
             formData: updatedFormData as Prisma.InputJsonValue,
-            status: "DRAFT",
+            status: eoi.status === "CORRECTION_REQUESTED" ? "CORRECTION_REQUESTED" : "DRAFT",
             chequeNumber: bankDetails.chequeNumber,
             chequeUploaded: !!chequeDoc,
           },
@@ -227,12 +237,15 @@ export const PUT = withApiRoute("customer.eoi.put", async (req: Request) => {
           chequeNumber: bankDetails.chequeNumber,
           chequeUploaded: !!chequeDoc,
         });
-        return apiResponse(result);
+        return apiResponse({
+          ...result,
+          formData: decryptFormData((result.formData as Record<string, unknown>) || {}),
+        });
       }
       return apiError("EOI cannot be submitted in current status");
     } catch (e) {
       await prisma.eOI.updateMany({
-        where: { id: eoi.id, status: "DRAFT" },
+        where: { id: eoi.id, status: eoi.status === "CORRECTION_REQUESTED" ? "CORRECTION_REQUESTED" : "DRAFT" },
         data: { status: eoi.status },
       }).catch(() => undefined);
       return apiError((e as Error).message);

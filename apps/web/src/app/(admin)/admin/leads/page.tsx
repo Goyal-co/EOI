@@ -154,6 +154,17 @@ function AdminLeadsContent() {
   const [deleteTarget, setDeleteTarget] = useState<IdentityRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
+  const [debouncedQ, setDebouncedQ] = useState(filters.q.trim());
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(filters.q.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [filters.q]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters.projectId, filters.cpId, filters.intent, filters.journey, debouncedQ]);
 
   useEffect(() => {
     setFilters({
@@ -173,17 +184,19 @@ function AdminLeadsContent() {
     if (filters.cpId) p.set("cpId", filters.cpId);
     if (filters.intent) p.set("intent", filters.intent);
     if (filters.journey) p.set("journey", filters.journey);
-    if (filters.q.trim()) p.set("q", filters.q.trim());
+    if (debouncedQ) p.set("q", debouncedQ);
+    p.set("page", String(page));
+    p.set("pageSize", "50");
     return p.toString();
-  }, [filters]);
+  }, [filters.projectId, filters.cpId, filters.intent, filters.journey, debouncedQ, page]);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "lead-identities", params],
-    queryFn: () => fetchJson<IdentityRow[]>(`/api/admin/lead-identities?${params}`),
+    queryFn: () => fetchJson<IdentityRow[] | { items: IdentityRow[]; total: number; page: number; pageSize: number }>(`/api/admin/lead-identities?${params}`),
     placeholderData: (previous) => previous,
   });
 
-  const { data: detail, isLoading: detailLoading } = useQuery({
+  const { data: detail, isLoading: detailLoading, isError: detailFailed, refetch: refetchDetail } = useQuery({
     queryKey: ["admin", "lead-identity", selectedId],
     queryFn: () => fetchJson<IdentityDetail>(`/api/admin/lead-identities/${selectedId}`),
     enabled: !!selectedId,
@@ -191,7 +204,10 @@ function AdminLeadsContent() {
 
   const { data: projectsData } = useAdminProjects();
   const { data: cpsData } = useAdminCPs();
-  const rows = data || [];
+  const rows = Array.isArray(data) ? data : data?.items || [];
+  const total = Array.isArray(data) ? data.length : data?.total ?? rows.length;
+  const pageSize = Array.isArray(data) ? Math.max(rows.length, 1) : data?.pageSize || 50;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const projects = (projectsData as Project[]) || [];
   const cps = (cpsData as CP[]) || [];
 
@@ -417,6 +433,23 @@ function AdminLeadsContent() {
         emptyDescription="Try adjusting your filters or wait for channel partners to register leads."
       />
 
+      {!isError && total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <span>
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+              Previous
+            </Button>
+            <span className="self-center">Page {page} of {pageCount}</span>
+            <Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+
       <Modal
         open={!!selectedId}
         onOpenChange={(open) => {
@@ -428,7 +461,12 @@ function AdminLeadsContent() {
         title={detail ? `Lead history · ${detail.leadId}` : "Lead history"}
         size="xl"
       >
-        {detailLoading || !detail ? (
+        {detailFailed || (!detailLoading && !detail) ? (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <span>Lead history could not be loaded.</span>
+            <Button variant="outline" size="sm" onClick={() => void refetchDetail()}>Try again</Button>
+          </div>
+        ) : detailLoading || !detail ? (
           <LoadingSkeleton rows={8} />
         ) : (
           <div className="space-y-6 pr-1">

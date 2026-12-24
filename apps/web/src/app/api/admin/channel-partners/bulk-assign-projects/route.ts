@@ -16,7 +16,8 @@ export const POST = withApiRoute("admin.channel-partners.bulk-assign-projects", 
   const parsed = bulkAssignSchema.safeParse(body);
   if (!parsed.success) return apiError(parsed.error.errors[0]?.message || "Invalid payload");
 
-  const { cpIds, projectIds } = parsed.data;
+  const cpIds = [...new Set(parsed.data.cpIds)];
+  const projectIds = [...new Set(parsed.data.projectIds)];
 
   const [cps, projects] = await Promise.all([
     prisma.channelPartner.findMany({
@@ -24,7 +25,7 @@ export const POST = withApiRoute("admin.channel-partners.bulk-assign-projects", 
       select: { id: true, status: true },
     }),
     prisma.project.findMany({
-      where: { id: { in: projectIds }, status: "ACTIVE" },
+      where: { id: { in: projectIds }, status: { in: ["ACTIVE", "UPCOMING"] } },
       select: { id: true },
     }),
   ]);
@@ -33,7 +34,7 @@ export const POST = withApiRoute("admin.channel-partners.bulk-assign-projects", 
     return apiError("One or more channel partners were not found", 404);
   }
   if (projects.length !== projectIds.length) {
-    return apiError("One or more projects were not found or are not active", 404);
+    return apiError("One or more projects were not found or are inactive", 404);
   }
 
   const notApproved = cps.filter((cp) => cp.status !== "APPROVED");

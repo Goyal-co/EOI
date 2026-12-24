@@ -34,7 +34,7 @@ interface AvailableProject {
   name: string;
   location: string;
   eoiStatus: string;
-  eoiFormFiller?: "CUSTOMER" | "CP";
+  eoiFormFiller?: "CUSTOMER" | "CP" | null;
   action: "EOI" | "LEAD_ONLY";
 }
 
@@ -311,7 +311,8 @@ function PartnerLeadsContent() {
   };
 
   const contactLocked = (lead: Lead) =>
-    lead.journeyStatus === "BOOKED" || lead.leadStatus === "BOOKED";
+    lead.leadStatus === "BOOKED"
+    || ["BOOKED", "SUBMITTED", "APPROVED", "CORRECTION_PENDING", "REJECTED"].includes(lead.journeyStatus || "");
 
   const handleSaveContact = async () => {
     if (!selectedLead) return;
@@ -513,7 +514,13 @@ function PartnerLeadsContent() {
         description="Track and manage your registered leads"
         actions={
           canExport && session?.user?.role === "CHANNEL_PARTNER" ? (
-            <Button variant="outline" size="sm" onClick={() => window.open("/api/partner/leads/export", "_blank")}>
+            <Button variant="outline" size="sm" onClick={() => {
+              const params = new URLSearchParams(filters);
+              params.delete("page");
+              params.delete("pageSize");
+              const query = params.toString();
+              window.open(query ? `/api/partner/leads/export?${query}` : "/api/partner/leads/export", "_blank");
+            }}>
               Export CSV
             </Button>
           ) : undefined
@@ -664,6 +671,23 @@ function PartnerLeadsContent() {
       />
       )}
       </div>
+
+      {!leadsFailed && leadTotal > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <span>
+            Showing {(leadPage - 1) * leadPageSize + 1}–{Math.min(leadPage * leadPageSize, leadTotal)} of {leadTotal}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={leadPage <= 1} onClick={() => setLeadPage((page) => Math.max(1, page - 1))}>
+              Previous
+            </Button>
+            <span className="self-center">Page {leadPage} of {leadPageCount}</span>
+            <Button variant="outline" size="sm" disabled={leadPage >= leadPageCount} onClick={() => setLeadPage((page) => page + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Drawer
         open={!!selectedLead}
@@ -958,29 +982,37 @@ function PartnerLeadsContent() {
                     type="date"
                     label="Site Visit Scheduled"
                     value={siteVisitDate}
-              onChange={async (e) => {
+                    onChange={async (e) => {
                       const date = e.target.value;
+                      const previous = siteVisitDate;
                       setSiteVisitDate(date);
-                      if (!date) return;
-                const res = await fetch(`/api/partner/leads/${selectedLead.id}`, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          siteVisitStatus: "SCHEDULED",
-                          siteVisitDate: date,
-                        }),
-                });
-                if (res.ok) {
-                        const updated = await res.json();
-                  await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
+                      try {
+                        const res = await fetch(`/api/partner/leads/${selectedLead.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          credentials: "include",
+                          body: JSON.stringify(date
+                            ? { siteVisitStatus: "SCHEDULED", siteVisitDate: date }
+                            : { siteVisitStatus: "NOT_SCHEDULED", siteVisitDate: null }),
+                        });
+                        const updated = await parsePartnerApiResponse(res);
+                        if (!res.ok) throw new Error(partnerApiFailureMessage(res, updated, "update the site visit"));
+                        await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
                         setSelectedLead({
                           ...selectedLead,
-                          siteVisitStatus: updated.siteVisitStatus,
-                          siteVisitDate: updated.siteVisitDate,
+                          siteVisitStatus: typeof updated.siteVisitStatus === "string" ? updated.siteVisitStatus : (date ? "SCHEDULED" : "NOT_SCHEDULED"),
+                          siteVisitDate: typeof updated.siteVisitDate === "string" ? updated.siteVisitDate : null,
                         });
                         addToast({
                           type: "success",
-                          title: "Site visit scheduled",
+                          title: date ? "Site visit scheduled" : "Site visit cleared",
+                        });
+                      } catch (err) {
+                        setSiteVisitDate(previous);
+                        addToast({
+                          type: "error",
+                          title: "Site visit not saved",
+                          message: partnerCatchMessage(err, "update the site visit"),
                         });
                       }
                     }}
@@ -995,15 +1027,18 @@ function PartnerLeadsContent() {
                         variant="ghost"
                         size="sm"
                         onClick={async () => {
-                          const res = await fetch(`/api/partner/leads/${selectedLead.id}`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              siteVisitStatus: "NOT_SCHEDULED",
-                              siteVisitDate: null,
-                            }),
-                          });
-                          if (res.ok) {
+                          try {
+                            const res = await fetch(`/api/partner/leads/${selectedLead.id}`, {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              credentials: "include",
+                              body: JSON.stringify({
+                                siteVisitStatus: "NOT_SCHEDULED",
+                                siteVisitDate: null,
+                              }),
+                            });
+                            const updated = await parsePartnerApiResponse(res);
+                            if (!res.ok) throw new Error(partnerApiFailureMessage(res, updated, "clear the site visit"));
                             setSiteVisitDate("");
                             await qc.invalidateQueries({ queryKey: ["partner", "leads"] });
                             setSelectedLead({
@@ -1012,6 +1047,12 @@ function PartnerLeadsContent() {
                               siteVisitDate: null,
                             });
                             addToast({ type: "success", title: "Site visit cleared" });
+                          } catch (err) {
+                            addToast({
+                              type: "error",
+                              title: "Site visit not cleared",
+                              message: partnerCatchMessage(err, "clear the site visit"),
+                            });
                           }
                         }}
                       >

@@ -120,7 +120,7 @@ function CustomerDashboardContent() {
                 Approved: {formatDate(eoi.approvedAt)}
               </p>
             )}
-            {eoi.rejectionReason && (
+            {eoi.rejectionReason && eoi.status === "REJECTED" && (
               <div className="mt-3 rounded-lg bg-red-50 border border-red-100 p-3 text-sm text-red-700">
                 {eoi.rejectionReason}
               </div>
@@ -159,7 +159,7 @@ function CustomerDashboardContent() {
             )}
             <Button variant="outline" onClick={() => router.push(customerPath("/customer/documents", currentEoiId))}>
               <Upload className="h-4 w-4" />
-              Upload Documents
+              {canSubmitEOI ? "Upload Documents" : "View Documents"}
             </Button>
             <Button variant="outline" onClick={() => router.push(customerPath("/customer/project", currentEoiId, { tab: "brochure" }))}>
               <FolderOpen className="h-4 w-4" />

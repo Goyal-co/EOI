@@ -38,6 +38,10 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
     return apiError("This EOI can only be updated while it is pending submission or awaiting correction.", 400);
   }
 
+  const role = session!.user.role;
+  if (!DocumentService.isOwnedUpload(parsed.data.fileUrl, role, session!.user.id)) {
+    return apiError("Upload this document from your own account before saving it.", 403);
+  }
   const stored = await DocumentService.objectExists(parsed.data.fileUrl);
   if (!stored) {
     return apiError("The uploaded file is missing from storage. Upload the document again.", 400);
@@ -54,6 +58,10 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
   );
   if (validationError) return apiError(validationError);
 
+  const previous = await prisma.document.findMany({
+    where: { eoiId: eoi.id, type: parsed.data.type },
+    select: { id: true, fileUrl: true },
+  });
   const doc = await prisma.document.create({
     data: {
       eoiId: eoi.id,
@@ -65,9 +73,15 @@ export const POST = withApiRoute("partner.eois.documents.create", async (
       mimeType: mime,
     },
   });
-  await prisma.document.deleteMany({
-    where: { eoiId: eoi.id, type: parsed.data.type, id: { not: doc.id } },
-  });
+  for (const prior of previous) {
+    if (prior.fileUrl === doc.fileUrl) {
+      await prisma.document.delete({ where: { id: prior.id } }).catch(() => undefined);
+      continue;
+    }
+    await DocumentService.deleteDocument(prior.id).catch((cause) => {
+      console.error("[Partner EOI documents] previous document cleanup failed:", cause);
+    });
+  }
 
   if (parsed.data.type === "CHEQUE") {
     await prisma.eOI.update({

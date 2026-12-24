@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { signIn } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AuthLayout, Button, Input } from "@goyal/ui";
@@ -13,6 +13,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   AccessDenied:
     "Sign-in was denied. Use the email and password from your EOI invitation email.",
   CredentialsSignin: "Invalid email or password. You can reset your password below.",
+  Inactive: "This account is inactive. Ask an administrator to reactivate it, then sign in again.",
   EmailAlreadyRegistered:
     "This email is already registered. Sign in with the correct portal or use a different email.",
   EmailRegisteredAsPartner:
@@ -40,6 +41,10 @@ export default function CustomerLoginContent() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (errorCode === "Inactive") void signOut({ redirect: false });
+  }, [errorCode]);
 
   useEffect(() => {
     fetch("/api/auth/providers")

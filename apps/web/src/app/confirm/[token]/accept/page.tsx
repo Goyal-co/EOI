@@ -16,6 +16,17 @@ interface AcceptResult {
   alreadyAccepted?: boolean;
   passwordEmailed?: boolean;
   emailSent?: boolean;
+  portalAccessBlocked?: boolean;
+}
+
+interface ConfirmContext {
+  customerName: string;
+  cpName: string;
+  companyName?: string;
+  project: { name: string; location: string };
+  confirmationStatus: string | null;
+  intentType?: string | null;
+  leadId?: string | null;
 }
 
 function customerPortalLoginHref(loginUrl?: string) {
@@ -33,32 +44,89 @@ function customerPortalLoginHref(loginUrl?: string) {
 export default function ConfirmAcceptPage() {
   const { token } = useParams<{ token: string }>();
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AcceptResult | null>(null);
+  const [context, setContext] = useState<ConfirmContext | null>(null);
   const requested = useRef(false);
 
   useEffect(() => {
     if (requested.current) return;
     requested.current = true;
 
-    fetch(`/api/confirm/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "accept" }),
-    })
+    fetch(`/api/confirm/${token}`)
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to confirm");
-        setResult(data);
+        if (!res.ok) throw new Error(data.error || "Invalid confirmation link");
+        setContext(data);
+        if (data.confirmationStatus === "ACCEPTED") {
+          setResult({
+            alreadyAccepted: true,
+            intentType: data.intentType,
+            leadId: data.leadId,
+            customerName: data.customerName,
+            projectName: data.project?.name,
+            loginUrl: data.intentType === "LEAD_ONLY" ? undefined : "/customer/login",
+            emailSent: true,
+            passwordEmailed: false,
+          });
+        }
+        if (data.confirmationStatus === "REJECTED") {
+          setError("This invitation was already declined. Ask your Channel Partner to send a new invitation.");
+        }
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Something went wrong"))
       .finally(() => setLoading(false));
   }, [token]);
 
+  const handleAccept = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/confirm/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "accept" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to confirm");
+      setResult(data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
-      <PublicPageCard title="Confirming...">
+      <PublicPageCard title="Loading...">
         <LoadingSkeleton rows={3} />
+      </PublicPageCard>
+    );
+  }
+
+  if (!result && context && !error) {
+    return (
+      <PublicPageCard title="Confirm your interest">
+        <div className="text-center">
+          <p className="text-muted-foreground">
+            {context.customerName ? `Hello ${context.customerName}. ` : ""}
+            {context.cpName || context.companyName || "Your Channel Partner"} registered your interest
+            {context.project?.name ? ` in ${context.project.name}` : ""}.
+          </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Confirm only if you want this Channel Partner to represent you for this project.
+          </p>
+          <Button variant="gold" className="mt-6 w-full" loading={submitting} onClick={() => void handleAccept()}>
+            Confirm
+          </Button>
+          <Link href={`/confirm/${token}/reject`} className="mt-3 block">
+            <Button variant="outline" className="w-full" disabled={submitting}>
+              This is not me
+            </Button>
+          </Link>
+        </div>
       </PublicPageCard>
     );
   }
@@ -116,15 +184,26 @@ export default function ConfirmAcceptPage() {
           </div>
         )}
 
-        {isLeadOnly ? (
+        {result.portalAccessBlocked ? (
+          <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-left">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+              <Mail className="h-4 w-4" />
+              Customer Portal login was not created
+            </div>
+            <p className="mt-2 text-xs text-amber-800">
+              This email already belongs to another portal account. Ask your Channel Partner to update the lead with a personal email so you can complete the EOI.
+            </p>
+          </div>
+        ) : isLeadOnly ? (
           <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-left">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
               <Mail className="h-4 w-4" />
-              Confirmation email sent
+              {result.emailSent === false ? "Interest confirmed" : "Confirmation email sent"}
             </div>
             <p className="mt-2 text-xs text-emerald-800">
-              A thank-you email has been sent
-              {result.customerEmail ? ` to ${result.customerEmail}` : ""}.
+              {result.emailSent === false
+                ? "Your interest is confirmed. A thank-you email could not be delivered."
+                : `A thank-you email has been sent${result.customerEmail ? ` to ${result.customerEmail}` : ""}.`}
               No Customer Portal login is required for a lead registration.
             </p>
           </div>

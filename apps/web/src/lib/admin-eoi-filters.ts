@@ -25,7 +25,7 @@ export function adminEoiWhere(params: AdminEoiFilterParams): Prisma.EOIWhereInpu
   const and: Prisma.EOIWhereInput[] = [];
 
   if (status) and.push({ status: status as never });
-  else and.push({ status: { not: "PENDING_SUBMISSION" } });
+  else if (params.status) and.push({ id: "__invalid_status__" });
 
   if (params.cpId) and.push({ cpId: params.cpId });
   if (params.projectId) and.push({ projectId: params.projectId });

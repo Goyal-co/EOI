@@ -62,8 +62,9 @@ export const GET = withApiRoute("partner.leads.id.booking-status.get", async (_r
   return apiResponse({
     lead,
     bookingStatus: bookingData ?? {
-      linked: Boolean(publicLeadId),
-      bookingLeadId: publicLeadId,
+      linked: Boolean(lead.bookingLeadId),
+      bookingLeadId: lead.bookingLeadId ?? null,
+      unavailable: true,
     },
     timeline,
   });

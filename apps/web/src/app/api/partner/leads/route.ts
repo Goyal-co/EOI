@@ -14,7 +14,7 @@ import {
   batchResolvePartnerLockStates,
   resolvePartnerLockState,
 } from "@/lib/leads/identity-context";
-import { customerEmailOrClauses, optionalCustomerEmail, recordLeadEvent, resolveOrCreateLeadIdentity } from "@/lib/leads/identity";
+import { optionalCustomerEmail, recordLeadEvent, resolveOrCreateLeadIdentity, sameCustomerContactClauses } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile, daysRemainingUntil, phoneLockWindowMs } from "@/lib/leads/phone";
 import { getLeadLockPolicy } from "@/lib/services/system-settings";
 import { isCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
@@ -113,6 +113,7 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
   const fromDate = searchParams.get("fromDate");
   const toDate = searchParams.get("toDate");
   const fosName = searchParams.get("fosName")?.trim();
+  const team = searchParams.get("team")?.trim();
   const teamMemberId = searchParams.get("teamMemberId")?.trim();
   const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
   const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") || "40") || 40));
@@ -127,17 +128,19 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
       where: {
         cpId,
         ...memberScope,
-        fosName: { not: null },
       },
-      select: { fosName: true },
-      distinct: ["fosName"],
-      orderBy: { fosName: "asc" },
-      take: 200,
+      select: { fosName: true, teamMember: { select: { name: true } } },
+      take: 2000,
     });
+    const names = new Set<string>();
+    for (const row of rows) {
+      const fos = row.fosName?.trim();
+      const member = row.teamMember?.name?.trim();
+      if (fos) names.add(fos);
+      if (member) names.add(member);
+    }
     return apiResponse({
-      fosNames: rows
-        .map((r) => r.fosName?.trim())
-        .filter((name): name is string => Boolean(name)),
+      fosNames: Array.from(names).sort((a, b) => a.localeCompare(b)),
     });
   }
 
@@ -171,20 +174,37 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
     ...(intentType === "EOI" || intentType === "LEAD_ONLY"
       ? { intentType: intentType as "EOI" | "LEAD_ONLY" }
       : {}),
-    ...(fosName ? { fosName: { equals: fosName, mode: "insensitive" as const } } : {}),
     ...(teamMemberId ? { teamMemberId } : {}),
     ...(Object.keys(createdAtFilter).length ? { createdAt: createdAtFilter } : {}),
-    ...(search
+    ...(search || team || fosName
       ? {
           AND: [
-            {
-              OR: [
-                { customerName: { contains: search, mode: "insensitive" as const } },
-                { customerEmail: { contains: search, mode: "insensitive" as const } },
-                { customerMobile: { contains: search } },
-                { leadId: { contains: search, mode: "insensitive" as const } },
-              ],
-            },
+            ...(fosName && !team
+              ? [{
+                  OR: [
+                    { fosName: { equals: fosName, mode: "insensitive" as const } },
+                    { teamMember: { name: { equals: fosName, mode: "insensitive" as const } } },
+                  ],
+                }]
+              : []),
+            ...(search
+              ? [{
+                  OR: [
+                    { customerName: { contains: search, mode: "insensitive" as const } },
+                    { customerEmail: { contains: search, mode: "insensitive" as const } },
+                    { customerMobile: { contains: search } },
+                    { leadId: { contains: search, mode: "insensitive" as const } },
+                  ],
+                }]
+              : []),
+            ...(team
+              ? [{
+                  OR: [
+                    { fosName: { equals: team, mode: "insensitive" as const } },
+                    { teamMember: { name: { equals: team, mode: "insensitive" as const } } },
+                  ],
+                }]
+              : []),
           ],
         }
       : {}),
@@ -261,20 +281,24 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
     }) => {
       const leadEmail = (lead.customerEmail || "").trim().toLowerCase();
       const candidateEmail = (candidate.customerEmail || "").trim().toLowerCase();
-      return candidate.customerMobile === lead.customerMobile
-        || Boolean(leadEmail && candidateEmail && candidateEmail === leadEmail);
+      if (candidate.customerMobile && lead.customerMobile) {
+        return candidate.customerMobile === lead.customerMobile;
+      }
+      return Boolean(leadEmail && candidateEmail && candidateEmail === leadEmail);
     };
     const existingProjectIds = new Set(
       cpIdentityLeads
         .filter(sameIdentity)
         .map((candidate) => candidate.projectId),
     );
+    const lockKey = `${normalizeMobile(lead.customerMobile)}|${(lead.customerEmail || "").trim().toLowerCase()}`;
+    const lock = lockCache.get(lockKey);
     const availableProjects = projectAccess
       .map((access) => access.project)
       .filter(
         (project) =>
           (project.status === "ACTIVE" || project.status === "UPCOMING")
-          && !existingProjectIds.has(project.id),
+          && (lock?.canActivate || !existingProjectIds.has(project.id)),
       )
       .map((project) => ({
         id: project.id,
@@ -294,9 +318,6 @@ export const GET = withApiRoute("partner.leads.get", async (req: Request) => {
         eoiFormFiller: project.eoiFormFiller,
         action: project.eoiStatus === "OPEN" ? "EOI" : "LEAD_ONLY",
       }));
-
-    const lockKey = `${normalizeMobile(lead.customerMobile)}|${(lead.customerEmail || "").trim().toLowerCase()}`;
-    const lock = lockCache.get(lockKey);
 
     const { inviteToken: _inviteToken, ...visibleLead } = lead;
     return {
@@ -444,6 +465,13 @@ async function postPartnerLead(req: Request) {
     if (!parsed.data.eoiDocumentUrl || !parsed.data.chequeDocumentUrl) {
       return apiError("Upload the EOI document and cancelled cheque before submitting.", 400);
     }
+    const role = session!.user.role;
+    if (
+      !DocumentService.isOwnedUpload(parsed.data.eoiDocumentUrl, role, session!.user.id)
+      || !DocumentService.isOwnedUpload(parsed.data.chequeDocumentUrl, role, session!.user.id)
+    ) {
+      return apiError("Upload the EOI document and cancelled cheque from your own account before submitting.", 403);
+    }
     const [eoiDocOk, chequeOk] = await Promise.all([
       DocumentService.objectExists(parsed.data.eoiDocumentUrl),
       DocumentService.objectExists(parsed.data.chequeDocumentUrl),
@@ -487,8 +515,7 @@ async function postPartnerLead(req: Request) {
           cpId,
           journeyStatus: { not: "REJECTED" },
           OR: [
-            { customerMobile: mobile },
-            ...customerEmailOrClauses(email),
+            ...sameCustomerContactClauses(mobile, email),
           ],
         },
         select: { id: true },
@@ -498,8 +525,7 @@ async function postPartnerLead(req: Request) {
           cpId,
           projectId: parsed.data.projectId,
           OR: [
-            { customerMobile: mobile },
-            ...customerEmailOrClauses(email),
+            ...sameCustomerContactClauses(mobile, email),
           ],
           journeyStatus: { not: "REJECTED" },
         },
@@ -574,6 +600,28 @@ async function postPartnerLead(req: Request) {
       }
     }
 
+    const { identity, createdLead } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${cpId}:${parsed.data.projectId}:${mobile}`}))`;
+    if (email) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${cpId}:${parsed.data.projectId}:${email}`}))`;
+    }
+    const raced = await tx.lead.findFirst({
+      where: {
+        cpId,
+        projectId: parsed.data.projectId,
+        journeyStatus: { not: "REJECTED" },
+        OR: [
+          ...sameCustomerContactClauses(mobile, email),
+        ],
+      },
+      select: { id: true },
+    });
+    if (raced && !renewExisting) {
+      throw new LeadCreateConflict(
+        "This customer is already registered on this project. Open the lead to punch another project.",
+        "DUPLICATE_LEAD",
+      );
+    }
     const identity = await resolveOrCreateLeadIdentity({
       mobile,
       email,
@@ -582,7 +630,7 @@ async function postPartnerLead(req: Request) {
     });
 
     const createdLead = renewExisting && existingLead
-      ? await prisma.lead.update({
+      ? await tx.lead.update({
         where: { id: existingLead.id },
         data: {
           customerName: parsed.data.customerName,
@@ -611,7 +659,7 @@ async function postPartnerLead(req: Request) {
           eoi: { select: { id: true } },
         },
       })
-      : await prisma.lead.create({
+      : await tx.lead.create({
       data: {
         leadId: identity.publicLeadId,
         identityId: identity.identityId,
@@ -667,6 +715,9 @@ async function postPartnerLead(req: Request) {
       },
     });
 
+    return { identity, createdLead };
+    });
+
     // Events + other-CP detection are not needed for the HTTP response.
     deferWork("partner.lead.events", async () => {
       const otherCpOnIdentity = await prisma.lead.findFirst({
@@ -711,6 +762,12 @@ async function postPartnerLead(req: Request) {
     });
 
     lead = createdLead;
+    if (renewExisting && isLeadOnly && createdLead.eoi?.id) {
+      await prisma.eOI.deleteMany({
+        where: { id: createdLead.eoi.id, status: { in: ["PENDING_SUBMISSION", "DRAFT"] } },
+      });
+      lead = { ...createdLead, eoi: null };
+    }
     if (renewExisting && !isLeadOnly) {
       const eoi = createdLead.eoi
         ? await prisma.eOI.update({

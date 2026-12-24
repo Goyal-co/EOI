@@ -13,8 +13,9 @@ export const GET = withApiRoute("customer.profile.get", async () => {
   });
   if (!customer) return apiResponse(null);
 
+  const { aadhaarEncrypted: _aadhaar, ...visible } = customer;
   return apiResponse({
-    ...customer,
+    ...visible,
     panNumber: customer.panNumber ? decryptPII(customer.panNumber) : customer.panNumber,
   });
 });
@@ -53,7 +54,9 @@ export const PUT = withApiRoute("customer.profile.put", async (req: Request) => 
     }
   }
 
-  const customer = await prisma.$transaction(async (tx) => {
+  let customer;
+  try {
+  customer = await prisma.$transaction(async (tx) => {
     const updated = await tx.customer.update({
       where: { userId: session!.user.id },
       data: {
@@ -73,12 +76,43 @@ export const PUT = withApiRoute("customer.profile.put", async (req: Request) => 
         data: { customerEmail: email },
       });
     }
+    const openLeads = await tx.lead.findMany({
+      where: {
+        customerId: updated.id,
+        journeyStatus: { in: ["ACTIVE", "DRAFT", "CONFIRMATION_PENDING", "LEAD_CONFIRMED"] },
+        customerMobile: { not: mobile },
+      },
+      select: { id: true, cpId: true, projectId: true },
+    });
+    for (const openLead of openLeads) {
+      const conflict = await tx.lead.findFirst({
+        where: {
+          cpId: openLead.cpId,
+          projectId: openLead.projectId,
+          customerMobile: mobile,
+          id: { not: openLead.id },
+          journeyStatus: { not: "REJECTED" },
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new Error("PROFILE_MOBILE_CONFLICT");
+      }
+      await tx.lead.update({ where: { id: openLead.id }, data: { customerMobile: mobile } });
+    }
+    const { aadhaarEncrypted: _aadhaar, ...visible } = updated;
     return {
-      ...updated,
+      ...visible,
       panNumber: updated.panNumber ? decryptPII(updated.panNumber) : updated.panNumber,
       user: { ...updated.user, email, name: parsed.data.fullName },
     };
   });
+  } catch (e) {
+    if (e instanceof Error && e.message === "PROFILE_MOBILE_CONFLICT") {
+      return apiError("Another lead on this project already uses that mobile. Use a different mobile.", 409);
+    }
+    throw e;
+  }
 
   return apiResponse(customer);
 });

@@ -14,13 +14,17 @@ export default function CustomerWelcomePage() {
   const router = useRouter();
   const { data: session } = useSession();
   const [selectedEoiId, setSelectedEoiId] = useState<string | null>(null);
-  const { data: dashboard } = useCustomerDashboard(selectedEoiId);
+  const { data: dashboard, isLoading: dashboardLoading } = useCustomerDashboard(selectedEoiId);
 
   const entries = dashboard?.eois || [];
   const activeEoiId = selectedEoiId || dashboard?.activeEoiId || entries[0]?.eoiId || null;
   const activeEntry = entries.find((e) => e.eoiId === activeEoiId) || entries[0];
 
-  const eoiStatus = dashboard?.hasEOI && dashboard.eoi ? dashboard.eoi.status : "PENDING_SUBMISSION";
+  const eoiStatus = dashboard?.hasEOI && dashboard.eoi
+    ? dashboard.eoi.status
+    : dashboardLoading
+      ? ""
+      : "PENDING_SUBMISSION";
   const needsEOI = ["PENDING_SUBMISSION", "DRAFT", "CORRECTION_REQUESTED"].includes(eoiStatus);
 
   const steps = [
@@ -33,7 +37,7 @@ export default function CustomerWelcomePage() {
     {
       id: "account",
       title: "Account Created",
-      description: `Signed in as ${session?.user?.email || "your Google account"}`,
+      description: session?.user?.email ? `Signed in as ${session.user.email}` : "Your customer account is ready",
       status: "completed" as const,
     },
     {
@@ -79,7 +83,7 @@ export default function CustomerWelcomePage() {
   ];
 
   const eoiQuery = activeEoiId ? `?eoiId=${activeEoiId}` : "";
-  const firstName = session?.user?.name?.split(" ")[0] || "there";
+  const firstName = (session?.user?.name || activeEntry?.customerName || "").trim().split(" ")[0] || "there";
   const projectName = dashboard?.project?.name ?? activeEntry?.project?.name ?? "your project";
 
   return (
@@ -147,7 +151,7 @@ export default function CustomerWelcomePage() {
         </Card>
 
         <div className="mt-8 flex justify-center">
-          {needsEOI ? (
+          {dashboardLoading ? null : needsEOI ? (
             <Button variant="gold" size="lg" onClick={() => router.push(`/customer/eoi${eoiQuery}`)}>
               Start EOI Form
               <ArrowRight className="h-4 w-4" />

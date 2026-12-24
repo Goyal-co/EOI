@@ -161,16 +161,37 @@ export const POST = withApiRoute("partner.team.create", async (req: Request) => 
     },
   });
 
-  if (jobRole === "TEAM_LEADER" && parsed.data.memberIds?.length) {
-    await prisma.cPTeamMember.updateMany({
+  const previousLeaders = jobRole === "TEAM_LEADER" && parsed.data.memberIds?.length
+    ? await prisma.cPTeamMember.findMany({
       where: {
         cpId,
         id: { in: parsed.data.memberIds },
         jobRole: "SALES_EXECUTIVE",
       },
+      select: { id: true, teamLeaderId: true },
+    })
+    : [];
+
+  if (previousLeaders.length) {
+    await prisma.cPTeamMember.updateMany({
+      where: {
+        cpId,
+        id: { in: previousLeaders.map((previous) => previous.id) },
+        jobRole: "SALES_EXECUTIVE",
+      },
       data: { teamLeaderId: member.id },
     });
   }
+
+  const rollbackLeader = async () => {
+    await prisma.$transaction([
+      ...previousLeaders.map((previous) => prisma.cPTeamMember.update({
+        where: { id: previous.id },
+        data: { teamLeaderId: previous.teamLeaderId },
+      })),
+      prisma.cPTeamMember.delete({ where: { id: member.id } }),
+    ]);
+  };
 
   let invited = false;
   if (member.email) {
@@ -183,8 +204,10 @@ export const POST = withApiRoute("partner.team.create", async (req: Request) => 
       });
       invited = login.invited;
     } catch (e) {
+      await rollbackLeader().catch((rollbackError) => {
+        console.error("[Partner team] rollback failed:", rollbackError);
+      });
       if (e instanceof TeamMemberAuthError) {
-        await prisma.cPTeamMember.delete({ where: { id: member.id } });
         return apiError(e.message, 400);
       }
       throw e;

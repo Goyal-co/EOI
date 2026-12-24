@@ -71,6 +71,24 @@ async function canReadLinkedDocument(
   const fileName = key.split("/").pop();
   if (!fileName) return false;
 
+  const supportMessages = await prisma.supportMessage.findMany({
+    where: { attachmentUrl: { contains: fileName }, internal: false },
+    take: 20,
+    select: { attachmentUrl: true, ticket: { select: { cpId: true } } },
+  });
+  const linkedSupport = supportMessages.filter((message) => {
+    const stored = DocumentService.extractKey(message.attachmentUrl || "");
+    return stored === key || stored.endsWith(`/${key}`) || key.endsWith(`/${stored}`);
+  });
+  if (
+    linkedSupport.length
+    && (role === "CHANNEL_PARTNER" || role === "CP_TEAM_MEMBER")
+    && session.user?.cpId
+    && linkedSupport.some((message) => message.ticket.cpId === session.user?.cpId)
+  ) {
+    return true;
+  }
+
   const documents = await prisma.document.findMany({
     where: { fileUrl: { contains: fileName } },
     take: 20,
@@ -80,7 +98,7 @@ async function canReadLinkedDocument(
         select: {
           cpId: true,
           customer: { select: { userId: true } },
-          lead: { select: { customerEmail: true, customerId: true, confirmationStatus: true, teamMemberId: true } },
+          lead: { select: { customerEmail: true, customerMobile: true, customerId: true, confirmationStatus: true, teamMemberId: true } },
         },
       },
     },
@@ -93,16 +111,17 @@ async function canReadLinkedDocument(
 
   if (role === "CUSTOMER") {
     const email = (session.user?.email || "").trim().toLowerCase();
+    const customer = email
+      ? await prisma.customer.findUnique({ where: { userId }, select: { mobile: true } })
+      : null;
+    const mobile = (customer?.mobile || "").trim();
     return linked.some((doc) => {
       if (doc.eoi?.customer?.userId === userId) return true;
       const lead = doc.eoi?.lead;
-      return Boolean(
-        lead
-        && !lead.customerId
-        && (lead.confirmationStatus === "ACCEPTED" || lead.confirmationStatus === null)
-        && email
-        && lead.customerEmail.trim().toLowerCase() === email,
-      );
+      if (!lead || lead.customerId) return false;
+      if (!(lead.confirmationStatus === "ACCEPTED" || lead.confirmationStatus === null)) return false;
+      if (!email || lead.customerEmail.trim().toLowerCase() !== email) return false;
+      return !mobile || !lead.customerMobile || lead.customerMobile === mobile;
     });
   }
 

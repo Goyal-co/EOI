@@ -39,6 +39,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
             where: { journeyStatus: { not: "REJECTED" } },
             include: {
               project: { select: { id: true, name: true } },
+              eoi: { select: { status: true } },
               cp: { select: { id: true, companyName: true, user: { select: { name: true } } } },
             },
             orderBy: { createdAt: "desc" },
@@ -57,6 +58,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
             where: { journeyStatus: { not: "REJECTED" } },
             include: {
               project: { select: { id: true, name: true } },
+              eoi: { select: { status: true } },
               cp: { select: { id: true, companyName: true, user: { select: { name: true } } } },
             },
             orderBy: { createdAt: "desc" },
@@ -75,7 +77,11 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
             ...(/^[6-9]\d{9}$/.test(mobile) ? [{ customerMobile: { endsWith: mobile } }] : []),
           ]
         : []),
-      ...(email ? [{ customerEmail: { equals: email, mode: "insensitive" as const } }] : []),
+      ...(email
+        ? [mobile
+            ? { customerMobile: "", customerEmail: { equals: email, mode: "insensitive" as const } }
+            : { customerEmail: { equals: email, mode: "insensitive" as const } }]
+        : []),
     ];
     const orphanLeads = await prisma.lead.findMany({
       where: {
@@ -84,6 +90,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
       },
       include: {
         project: { select: { id: true, name: true } },
+        eoi: { select: { status: true } },
         cp: { select: { id: true, companyName: true, user: { select: { name: true } } } },
       },
       orderBy: { createdAt: "desc" },
@@ -125,7 +132,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
         existing.projects.push({
           id: lead.projectId,
           name: lead.project.name,
-          eoiStatus: lead.journeyStatus,
+          eoiStatus: lead.eoi?.status || lead.journeyStatus,
         });
       }
       partnersMap.set(cpId, existing);
@@ -183,7 +190,7 @@ export const GET = withApiRoute("integration.leads.by-identity", async (req: Req
       existing.projects.push({
         id: lead.projectId,
         name: lead.project.name,
-        eoiStatus: lead.journeyStatus,
+        eoiStatus: lead.eoi?.status || lead.journeyStatus,
       });
     }
     partnersMap.set(cpId, existing);

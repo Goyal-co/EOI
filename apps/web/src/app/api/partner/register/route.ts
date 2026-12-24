@@ -176,6 +176,23 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
       let userId: string;
       let cpId: string;
       let createdNewUser = false;
+      let convertedCustomer: {
+        userId: string;
+        passwordHash: string | null;
+        name: string | null;
+        status: "ACTIVE" | "INACTIVE" | "PENDING";
+        customer: {
+          id: string;
+          fullName: string | null;
+          mobile: string | null;
+          panNumber: string | null;
+          aadhaarEncrypted: string | null;
+          dob: Date | null;
+          gender: string | null;
+        } | null;
+        leadIds: string[];
+        eoiIds: string[];
+      } | null = null;
 
       if (emailCheck.resumeUserId) {
         const user = await prisma.user.update({
@@ -202,11 +219,46 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
         cpId = user.cpProfile!.id;
       } else if (emailCheck.convertUserId) {
         const user = await prisma.$transaction(async (tx) => {
+          const previousUser = await tx.user.findUnique({
+            where: { id: emailCheck.convertUserId! },
+            select: { id: true, passwordHash: true, name: true, status: true },
+          });
           const customer = await tx.customer.findUnique({
             where: { userId: emailCheck.convertUserId! },
           });
+          const leadIds = customer
+            ? (await tx.lead.findMany({ where: { customerId: customer.id }, select: { id: true } })).map((row) => row.id)
+            : [];
+          const eoiIds = customer
+            ? (await tx.eOI.findMany({ where: { customerId: customer.id }, select: { id: true } })).map((row) => row.id)
+            : [];
+          if (previousUser) {
+            convertedCustomer = {
+              userId: previousUser.id,
+              passwordHash: previousUser.passwordHash,
+              name: previousUser.name,
+              status: previousUser.status,
+              customer: customer
+                ? {
+                    id: customer.id,
+                    fullName: customer.fullName,
+                    mobile: customer.mobile,
+                    panNumber: customer.panNumber,
+                    aadhaarEncrypted: customer.aadhaarEncrypted,
+                    dob: customer.dob,
+                    gender: customer.gender,
+                  }
+                : null,
+              leadIds,
+              eoiIds,
+            };
+          }
           if (customer) {
             await tx.lead.updateMany({
+              where: { customerId: customer.id },
+              data: { customerId: null },
+            });
+            await tx.eOI.updateMany({
               where: { customerId: customer.id },
               data: { customerId: null },
             });
@@ -275,6 +327,58 @@ export const POST = withApiRoute("partner.register", async (req: Request) => {
         await prisma.document.deleteMany({ where: { cpId } }).catch(() => undefined);
         if (createdNewUser) {
           await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
+        } else if (convertedCustomer) {
+          const snapshot: {
+            userId: string;
+            passwordHash: string | null;
+            name: string | null;
+            status: "ACTIVE" | "INACTIVE" | "PENDING";
+            customer: {
+              id: string;
+              fullName: string | null;
+              mobile: string | null;
+              panNumber: string | null;
+              aadhaarEncrypted: string | null;
+              dob: Date | null;
+              gender: string | null;
+            } | null;
+            leadIds: string[];
+            eoiIds: string[];
+          } = convertedCustomer;
+          await prisma.$transaction(async (tx) => {
+            await tx.channelPartner.delete({ where: { id: cpId } });
+            await tx.user.update({
+              where: { id: snapshot.userId },
+              data: {
+                passwordHash: snapshot.passwordHash,
+                name: snapshot.name,
+                role: "CUSTOMER",
+                status: snapshot.status,
+              },
+            });
+            if (snapshot.customer) {
+              await tx.customer.create({
+                data: {
+                  ...snapshot.customer,
+                  userId: snapshot.userId,
+                },
+              });
+              if (snapshot.leadIds.length) {
+                await tx.lead.updateMany({
+                  where: { id: { in: snapshot.leadIds } },
+                  data: { customerId: snapshot.customer.id },
+                });
+              }
+              if (snapshot.eoiIds.length) {
+                await tx.eOI.updateMany({
+                  where: { id: { in: snapshot.eoiIds } },
+                  data: { customerId: snapshot.customer.id },
+                });
+              }
+            }
+          }).catch((rollbackError) => {
+            console.error("[Partner register] customer conversion rollback failed:", rollbackError);
+          });
         }
         return apiError(
           uploadErr instanceof Error ? uploadErr.message : "Could not upload the registration documents. Choose the files again, then submit registration.",

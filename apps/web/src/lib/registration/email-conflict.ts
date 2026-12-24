@@ -73,10 +73,13 @@ export async function checkCpRegistrationEmail(email: string): Promise<CpEmailCh
 
     const blockingEois = customer
       ? await prisma.eOI.count({
-          where: {
-            customerId: customer.id,
-            status: { in: [...BLOCKING_EOI_STATUSES] },
-          },
+        where: {
+          OR: [
+            { customerId: customer.id },
+            { lead: { customerId: customer.id } },
+          ],
+          status: { in: [...BLOCKING_EOI_STATUSES] },
+        },
         })
       : 0;
 

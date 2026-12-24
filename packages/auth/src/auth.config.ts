@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import type { UserRole } from "@goyal/types";
 
 const cookieDomain =
   process.env.VERCEL_ENV === "preview"
@@ -30,4 +31,19 @@ export const authConfig = {
     },
   },
   providers: [],
+  callbacks: {
+    async session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.role = token.role as UserRole;
+        session.user.status = token.status as string;
+        session.user.cpId = token.cpId as string | undefined;
+        session.user.cpStatus = token.cpStatus as string | undefined;
+        session.user.customerId = token.customerId as string | undefined;
+        session.user.teamMemberId = token.teamMemberId as string | undefined;
+        session.user.jobRole = token.jobRole as "SALES_EXECUTIVE" | "TEAM_LEADER" | null | undefined;
+      }
+      return session;
+    },
+  },
 } satisfies NextAuthConfig;

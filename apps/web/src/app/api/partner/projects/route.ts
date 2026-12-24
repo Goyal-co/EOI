@@ -29,7 +29,7 @@ export const GET = withApiRoute("partner.projects.get", async (req: Request) => 
         },
       },
     });
-    const rows = access.map((a) => ({
+    const rows = access.filter((a) => projectId || a.project.status !== "INACTIVE").map((a) => ({
       id: a.project.id,
       name: a.project.name,
       eoiStatus: a.project.eoiStatus,

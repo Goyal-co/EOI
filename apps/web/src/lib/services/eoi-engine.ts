@@ -75,8 +75,10 @@ export class EOIEngine {
           confirmationNumber,
           chequeNumber: params.chequeNumber ?? eoi.chequeNumber,
           chequeUploaded: params.chequeUploaded ?? eoi.chequeUploaded,
-          adminRemarks: params.remarks ?? eoi.adminRemarks,
-          rejectionReason: params.reason ?? eoi.rejectionReason,
+          adminRemarks: params.toStatus === "APPROVED" ? (params.remarks ?? null) : (params.remarks ?? eoi.adminRemarks),
+          rejectionReason: params.toStatus === "APPROVED" || params.toStatus === "SUBMITTED"
+            ? null
+            : (params.reason ?? eoi.rejectionReason),
           submittedAt: (targetStatus === "SUBMITTED" || targetStatus === "UNDER_REVIEW") ? new Date() : eoi.submittedAt,
           approvedAt: params.toStatus === "APPROVED" ? new Date() : eoi.approvedAt,
         },
@@ -132,7 +134,7 @@ export class EOIEngine {
     try {
     if (
       (targetStatus === "SUBMITTED" || targetStatus === "UNDER_REVIEW")
-      && !["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CORRECTION_REQUESTED", "CLOSED"].includes(eoi.status)
+      && !["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CLOSED"].includes(eoi.status)
     ) {
       const admins = await prisma.user.findMany({ where: { role: { in: ["ADMIN", "CP_MANAGER"] } } });
       for (const admin of admins) {

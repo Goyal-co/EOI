@@ -66,6 +66,11 @@ export const PUT = withApiRoute("partner.profile.put", async (req: Request) => {
     });
     if (!member) return apiError("This team member profile was not found. Sign in again, or ask the channel partner owner to reactivate the account.", 404);
 
+    const companyFields = ["companyName", "reraNumber", "panNumber", "gstNumber", "officeAddress", "city"] as const;
+    if (companyFields.some((field) => parsed.data[field] !== undefined)) {
+      return apiError("Only the channel partner owner can change company details.", 403);
+    }
+
     if (parsed.data.name) {
       await prisma.user.update({
         where: { id: session!.user.id },

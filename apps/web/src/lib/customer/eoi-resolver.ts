@@ -1,4 +1,18 @@
 import { prisma } from "@goyal/db";
+import { normalizeMobile } from "@/lib/leads/phone";
+
+export async function customerEmailLeadFilter(userId: string, email: string) {
+  const normalizedEmail = (email || "").trim().toLowerCase();
+  const customer = await prisma.customer.findUnique({
+    where: { userId },
+    select: { mobile: true },
+  });
+  const mobile = customer?.mobile ? normalizeMobile(customer.mobile) : "";
+  return {
+    customerEmail: { equals: normalizedEmail, mode: "insensitive" as const },
+    ...(mobile ? { customerMobile: { in: [mobile, ""] } } : {}),
+  };
+}
 
 export async function resolveCustomerEoi(userId: string, email: string, eoiId?: string | null) {
   const normalizedEmail = (email || "").trim().toLowerCase();
@@ -14,12 +28,13 @@ export async function resolveCustomerEoi(userId: string, email: string, eoiId?: 
     });
     if (eoi) return eoi;
     if (!normalizedEmail) return null;
+    const contact = await customerEmailLeadFilter(userId, normalizedEmail);
     return prisma.eOI.findFirst({
       where: {
         id: eoiId,
         OR: [{ customerId: null }, { customer: { userId } }],
         lead: {
-          customerEmail: { equals: normalizedEmail, mode: "insensitive" },
+          ...contact,
           intentType: "EOI",
           OR: [
             { confirmationStatus: "ACCEPTED" },
@@ -37,9 +52,10 @@ export async function resolveCustomerEoi(userId: string, email: string, eoiId?: 
   if (eoi) return eoi;
   if (!normalizedEmail) return null;
 
+  const contact = await customerEmailLeadFilter(userId, normalizedEmail);
   const lead = await prisma.lead.findFirst({
     where: {
-      customerEmail: { equals: normalizedEmail, mode: "insensitive" },
+      ...contact,
       intentType: "EOI",
       AND: [
         {
@@ -68,5 +84,24 @@ export async function customerOwnsProjectAsset(userId: string, projectId: string
       ],
     },
   });
-  return !!eoi;
+  if (eoi) return true;
+
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  const normalizedEmail = (user?.email || "").trim().toLowerCase();
+  if (!normalizedEmail) return false;
+  const contact = await customerEmailLeadFilter(userId, normalizedEmail);
+  const lead = await prisma.lead.findFirst({
+    where: {
+      projectId,
+      ...contact,
+      intentType: "EOI",
+      customerId: null,
+      OR: [
+        { confirmationStatus: "ACCEPTED" },
+        { confirmationStatus: null, journeyStatus: { not: "REJECTED" } },
+      ],
+    },
+    select: { id: true },
+  });
+  return !!lead;
 }

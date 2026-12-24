@@ -10,7 +10,9 @@ function FormSection({ title, data }: { title: string; data: Record<string, unkn
   return (
     <div className="rounded-lg bg-blue-50 p-4 space-y-2">
       <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h4>
-      {Object.entries(data).map(([key, value]) => (
+      {Object.entries(data)
+        .filter(([, value]) => value == null || ["string", "number", "boolean"].includes(typeof value))
+        .map(([key, value]) => (
         <div key={key} className="flex justify-between gap-4 text-sm">
           <span className="text-muted-foreground capitalize">{key.replace(/([A-Z])/g, " $1")}</span>
           <span className="font-medium text-foreground text-right">{String(value ?? "—")}</span>
@@ -42,8 +44,8 @@ export function CustomerEoiDetailDrawer({ open, onClose, eoi }: CustomerEoiDetai
   const formData = (eoi.formData || {}) as Record<string, unknown>;
   const personal = formData.personal as Record<string, unknown> | undefined;
   const address = formData.address as Record<string, unknown> | undefined;
-  const unit = formData.unit as Record<string, unknown> | undefined;
-  const bank = formData.bank as Record<string, unknown> | undefined;
+  const unit = (formData.unitPreference || formData.unit) as Record<string, unknown> | undefined;
+  const bank = (formData.bankDetails || formData.bank) as Record<string, unknown> | undefined;
 
   return (
     <Drawer open={open} onClose={onClose} title="EOI Details">

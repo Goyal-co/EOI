@@ -144,6 +144,14 @@ export class DocumentService {
     return `${role.toLowerCase()}/${userId}/${type.toLowerCase()}`;
   }
 
+  static isOwnedUpload(fileUrl: string, role: UserRole, userId: string): boolean {
+    const key = this.extractKey(fileUrl).replace(/^\/+/, "");
+    if (!key || key.includes("..")) return false;
+    const parts = key.split("/").filter(Boolean);
+    const folder = role.toLowerCase();
+    return parts.some((part, index) => part.toLowerCase() === folder && parts[index + 1] === userId);
+  }
+
   static canRoleUploadType(role: UserRole, type: DocumentType): boolean {
     return ROLE_ALLOWED_DOC_TYPES[role]?.includes(type) ?? false;
   }

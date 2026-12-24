@@ -246,7 +246,10 @@ export const partnerProfileSchema = z.object({
   mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number starting with 6, 7, 8, or 9.").optional(),
   companyName: z.string().optional(),
   reraNumber: fullReraNumberSchema.optional(),
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Enter a valid PAN, for example ABCDE1234F.").optional(),
+  panNumber: z.union([
+    z.literal(""),
+    z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Enter a valid PAN, for example ABCDE1234F."),
+  ]).optional(),
   gstNumber: z.string().optional(),
   officeAddress: z.string().optional(),
   city: z.string().optional(),

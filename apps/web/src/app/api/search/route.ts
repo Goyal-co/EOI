@@ -106,7 +106,7 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
     const cpId = session!.user.cpId;
     const [projects, leads] = await Promise.all([
       prisma.cPProjectAccess.findMany({
-        where: { cpId, project: { name: { contains: q, mode: "insensitive" } } },
+        where: { cpId, project: { status: { in: ["ACTIVE", "UPCOMING"] }, name: { contains: q, mode: "insensitive" } } },
         take: 5,
         include: { project: { select: { id: true, name: true } } },
       }),
@@ -139,14 +139,26 @@ export const GET = withApiRoute("search.get", async (req: Request) => {
   if (role === "CUSTOMER") {
     const eois = await prisma.eOI.findMany({
       where: {
-        customer: { userId: session!.user.id },
-        OR: [{ referenceNumber: { contains: q, mode: "insensitive" } }, { project: { name: { contains: q, mode: "insensitive" } } }],
+        AND: [
+          {
+            OR: [
+              { customer: { userId: session!.user.id } },
+              { customerId: null, lead: { customer: { userId: session!.user.id } } },
+            ],
+          },
+          {
+            OR: [
+              { referenceNumber: { contains: q, mode: "insensitive" } },
+              { project: { name: { contains: q, mode: "insensitive" } } },
+            ],
+          },
+        ],
       },
       take: 5,
       include: { project: { select: { name: true } } },
     });
     results.push(
-      ...eois.map((e) => ({ type: "eoi", id: e.id, label: e.referenceNumber || e.project.name, href: "/customer/my-eoi" })),
+      ...eois.map((e) => ({ type: "eoi", id: e.id, label: e.referenceNumber || e.project.name, href: `/customer/my-eoi?eoiId=${encodeURIComponent(e.id)}` })),
     );
   }
 

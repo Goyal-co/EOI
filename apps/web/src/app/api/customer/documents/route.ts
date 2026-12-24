@@ -45,6 +45,12 @@ export const POST = withApiRoute("customer.documents.post", async (req: Request)
   const parsed = documentUploadSchema.safeParse(body);
   if (!parsed.success) return apiError(parsed.error.errors[0].message);
 
+  if (!DocumentService.canRoleUploadType("CUSTOMER", parsed.data.type)) {
+    return apiError("Customers can only upload PAN, Aadhaar, and cheque documents.", 400);
+  }
+  if (!DocumentService.isOwnedUpload(parsed.data.fileUrl, "CUSTOMER", session!.user.id)) {
+    return apiError("Upload this document from your own account before saving it.", 403);
+  }
   const exists = await DocumentService.objectExists(parsed.data.fileUrl);
   if (!exists) {
     return apiError("The uploaded file is missing from storage. Upload it again, then save.", 400);

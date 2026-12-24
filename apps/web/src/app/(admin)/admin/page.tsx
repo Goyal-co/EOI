@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
                 className="flex items-center gap-2 rounded-lg bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-100 transition-colors"
               >
                 <Bell className="h-4 w-4" />
-                {overview.pendingApprovals} Pending Approval{overview.pendingApprovals === 1 ? "" : "s"}
+                {overview.pendingApprovals} EOI{overview.pendingApprovals === 1 ? "" : "s"} waiting review
               </button>
             ) : null}
             {overview.stats.pendingCPs.value > 0 ? (

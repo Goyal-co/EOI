@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { useEffect, useState } from "react";
+import { signIn, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AuthLayout, Button, Input, useToast } from "@goyal/ui";
@@ -19,6 +19,17 @@ export default function AdminLoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("error") === "Inactive") {
+      void signOut({ redirect: false });
+      addToast({
+        type: "error",
+        title: "Account inactive",
+        message: "This account is inactive. Ask an administrator to reactivate it, then sign in again.",
+      });
+    }
+  }, [addToast]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -32,7 +43,7 @@ export default function AdminLoginPage() {
 
     setLoading(false);
 
-    if (result?.error) {
+    if (result?.error || !result?.ok) {
       addToast({ type: "error", title: "Login failed", message: "Invalid email or password" });
       return;
     }

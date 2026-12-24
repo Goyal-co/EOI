@@ -1,7 +1,7 @@
 import { prisma } from "@goyal/db";
 import { generateInviteToken } from "@goyal/auth";
 import { getCustomerConfirmUrl, NotificationService } from "@goyal/email";
-import { customerEmailOrClauses, optionalCustomerEmail } from "@/lib/leads/identity";
+import { optionalCustomerEmail, sameCustomerContactClauses } from "@/lib/leads/identity";
 import { isValidMobile, normalizeMobile } from "@/lib/leads/phone";
 import { isCpConfirmationFlowEnabled } from "@/lib/services/cp-confirmation-flow";
 import { deferWork } from "@/lib/defer";
@@ -37,6 +37,9 @@ export async function updateLeadCustomerContact(params: {
   if (lead.journeyStatus === "BOOKED") {
     throw new Error("Contact details cannot be changed after this customer is booked.");
   }
+  if (["SUBMITTED", "APPROVED", "CORRECTION_PENDING", "REJECTED"].includes(lead.journeyStatus)) {
+    throw new Error("Contact details cannot be changed after this EOI has been submitted.");
+  }
 
   const nextEmail = params.email !== undefined
     ? optionalCustomerEmail(params.email)
@@ -63,21 +66,20 @@ export async function updateLeadCustomerContact(params: {
       id: { not: lead.id },
       journeyStatus: { not: "REJECTED" },
       OR: [
-        { customerMobile: nextMobile },
-        ...customerEmailOrClauses(nextEmail),
+        ...sameCustomerContactClauses(nextMobile, nextEmail),
       ],
     },
     select: { id: true },
   });
   if (duplicate) {
-    throw new Error("Another lead on this project already uses that email or mobile. Open that lead, or use a different email or mobile.");
+    throw new Error("Another lead on this project already uses that mobile. Open that lead, or use a different mobile.");
   }
 
   const hadEmail = Boolean(lead.customerEmail.trim());
   const hasEmail = Boolean(nextEmail);
   const openJourney = ["ACTIVE", "DRAFT", "CONFIRMATION_PENDING"].includes(lead.journeyStatus);
   const emailChanged = hadEmail && hasEmail && nextEmail !== lead.customerEmail.trim().toLowerCase();
-  const emailAdded = !hadEmail && hasEmail && openJourney && !lead.confirmationStatus;
+  const emailAdded = !hadEmail && hasEmail && openJourney && (!lead.confirmationStatus || lead.confirmationStatus === "PENDING");
   const emailRemoved = hadEmail && !hasEmail && lead.journeyStatus === "CONFIRMATION_PENDING";
   const inviteToken = lead.inviteToken || generateInviteToken();
   const shouldNotify =
@@ -106,8 +108,15 @@ export async function updateLeadCustomerContact(params: {
           : lead.journeyStatus === "DRAFT"
             ? { journeyStatus: "ACTIVE" as const }
             : {}),
+      ...(openJourney && ((hadEmail && !hasEmail) || (shouldNotify && emailChanged)) ? { customerId: null } : {}),
     },
   });
+  if (openJourney && ((hadEmail && !hasEmail) || (shouldNotify && emailChanged))) {
+    await prisma.eOI.updateMany({
+      where: { leadId: lead.id },
+      data: { customerId: null },
+    });
+  }
 
   if (lead.identityId) {
     const identity = await prisma.leadIdentity.findUnique({
@@ -213,5 +222,5 @@ export async function updateLeadCustomerContact(params: {
     });
   }
 
-  return updated;
+  return Object.assign(updated, { confirmationQueued: shouldNotify });
 }

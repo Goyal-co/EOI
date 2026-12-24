@@ -240,7 +240,7 @@ export default function PartnerTeamPage() {
           <CardContent><p className="text-2xl font-bold">{activeCount}</p></CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Team leads</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Leads punched</CardTitle></CardHeader>
           <CardContent><p className="text-2xl font-bold">{totalLeads}</p></CardContent>
         </Card>
         <Card>

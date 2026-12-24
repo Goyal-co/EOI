@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
 import { withAuth, apiResponse, withApiRoute } from "@/lib/api";
 import { DocumentService } from "@/lib/services/document";
+import { customerEmailLeadFilter } from "@/lib/customer/eoi-resolver";
 
 type ProjectAssetRow = {
   id: string;
@@ -100,11 +101,13 @@ export const GET = withApiRoute("customer.dashboard.get", async (req: Request) =
   });
 
   const sessionEmail = (session!.user.email || "").trim().toLowerCase();
-  const pendingLeads = sessionEmail
+  const contact = sessionEmail ? await customerEmailLeadFilter(session!.user.id, sessionEmail) : null;
+  const pendingLeads = contact
     ? await prisma.lead.findMany({
         where: {
-          customerEmail: { equals: sessionEmail, mode: "insensitive" },
+          ...contact,
           customerId: null,
+          intentType: "EOI",
           OR: [
             { confirmationStatus: "ACCEPTED" },
             { confirmationStatus: null, intentType: "EOI", journeyStatus: { not: "REJECTED" } },

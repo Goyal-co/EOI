@@ -39,7 +39,7 @@ export const GET = withApiRoute("admin.eois.id.get", async (_req: Request, { par
     cpName: eoi.cp.user.name,
     cpEmail: eoi.cp.user.email,
     formData: maskFormData(rawFormData),
-    piiMasked: eoi.filledBy !== "CP",
+    piiMasked: true,
     documents: eoi.documents,
     chequeNumber: eoi.chequeNumber,
     chequeUploaded: eoi.chequeUploaded,

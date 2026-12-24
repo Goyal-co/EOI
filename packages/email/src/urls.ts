@@ -111,6 +111,16 @@ function publicPathOnHost(base: string, appPath: string): string {
   return `${stripSlash(base)}${path}`;
 }
 
+function localPathOrigin(portalOrigin: string | null): string | null {
+  const app = envOrigin(["APP_URL", "NEXTAUTH_URL"]);
+  if (!app || !portalOrigin) return portalOrigin;
+  if (isLocalOrigin(app) && isLocalOrigin(portalOrigin) && stripSlash(app) !== stripSlash(portalOrigin)) {
+    const appHost = hostnameOf(app);
+    if (appHost === "localhost" || appHost === "127.0.0.1" || appHost === "::1") return stripSlash(app);
+  }
+  return portalOrigin;
+}
+
 /** Runtime env first so a VM can change URLs without rebuilding the image. */
 export function getAppBaseUrl(): string {
   const preview = vercelPreviewOrigin();
@@ -122,7 +132,7 @@ export function getPartnerBaseUrl(): string {
   const preview = vercelPreviewOrigin();
   if (preview) return preview;
   return stripSlash(
-    envOrigin(["PARTNER_URL", "NEXT_PUBLIC_PARTNER_URL", "APP_URL", "NEXTAUTH_URL", "NEXT_PUBLIC_APP_URL"])
+    localPathOrigin(envOrigin(["PARTNER_URL", "NEXT_PUBLIC_PARTNER_URL", "APP_URL", "NEXTAUTH_URL", "NEXT_PUBLIC_APP_URL"]))
     || siblingOrigin("leads")
     || "http://localhost:3000",
   );
@@ -132,7 +142,7 @@ export function getCustomerBaseUrl(): string {
   const preview = vercelPreviewOrigin();
   if (preview) return preview;
   return stripSlash(
-    envOrigin(["CUSTOMER_URL", "NEXT_PUBLIC_CUSTOMER_URL"])
+    localPathOrigin(envOrigin(["CUSTOMER_URL", "NEXT_PUBLIC_CUSTOMER_URL"]))
     || siblingOrigin("customer")
     || "http://localhost:3000",
   );
@@ -142,7 +152,7 @@ export function getAdminBaseUrl(): string {
   const preview = vercelPreviewOrigin();
   if (preview) return preview;
   return stripSlash(
-    envOrigin(["ADMIN_URL", "NEXT_PUBLIC_ADMIN_URL"])
+    localPathOrigin(envOrigin(["ADMIN_URL", "NEXT_PUBLIC_ADMIN_URL"]))
     || siblingOrigin("admin")
     || "http://localhost:3000",
   );

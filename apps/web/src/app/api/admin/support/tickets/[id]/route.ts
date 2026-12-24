@@ -157,7 +157,7 @@ export const PATCH = withApiRoute("admin.support.tickets.patch", async (req: Req
 
   if (parsed.data.projectId) {
     const project = await prisma.project.findFirst({
-      where: { id: parsed.data.projectId, status: "ACTIVE" },
+      where: { id: parsed.data.projectId, status: { in: ["ACTIVE", "UPCOMING"] } },
       select: { id: true },
     });
     if (!project) return apiError("Project not found or inactive", 400);

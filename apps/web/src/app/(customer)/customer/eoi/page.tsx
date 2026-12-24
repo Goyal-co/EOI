@@ -209,6 +209,7 @@ function CustomerEOIContent() {
     if (currentStep === 3) {
       if (!value(formData.bankDetails.bankName)) return "Enter your bank name.";
       if (!value(formData.bankDetails.accountHolderName)) return "Enter the account holder name.";
+      if (!value(formData.bankDetails.chequeNumber)) return "Enter the cheque number.";
     }
     return null;
   };
@@ -284,13 +285,21 @@ function CustomerEOIContent() {
   }
 
   const editable = ["PENDING_SUBMISSION", "DRAFT", "CORRECTION_REQUESTED"].includes(eoi.status);
+  const booked = (eoi.lead as { journeyStatus?: string } | undefined)?.journeyStatus === "BOOKED";
 
   if (!editable) {
+    const closedCopy = booked
+      ? { title: "EOI Booked", description: "This EOI has been booked. Track the booking in My EOI." }
+      : eoi.status === "APPROVED"
+        ? { title: "EOI Approved", description: "This EOI has been approved. Track progress in My EOI." }
+        : eoi.status === "REJECTED"
+          ? { title: "EOI Rejected", description: "This EOI was rejected. Open My EOI to see the review notes." }
+          : { title: "EOI Already Submitted", description: "Your EOI has been submitted and is being processed. Track progress in My EOI." };
     return (
       <div className="space-y-6">
         <EmptyState
-          title="EOI Already Submitted"
-          description="Your EOI has been submitted and is being processed. Track progress in My EOI."
+          title={closedCopy.title}
+          description={closedCopy.description}
           actionLabel="View My EOI"
           onAction={() => router.push(customerPath("/customer/my-eoi", eoiId))}
         />
@@ -310,7 +319,10 @@ function CustomerEOIContent() {
         currentStep={currentStep}
         onNext={handleNext}
         onPrevious={currentStep > 0 ? handlePrevious : undefined}
-        onSaveDraft={() => (currentStep <= 3 ? saveStep(false) : undefined)}
+        onSaveDraft={async () => {
+          const ok = await saveStep(false);
+          if (ok) addToast({ type: "success", title: "Draft saved", message: "Your EOI details have been saved." });
+        }}
         isLastStep={currentStep === REVIEW_STEP}
         loading={saving}
       >
@@ -380,6 +392,7 @@ function CustomerEOIContent() {
             </p>
             <CustomerDocumentUploads
               eoiId={eoiId}
+              eoiStatus={eoi.status}
               documents={documents}
               requiredTypes={requiredDocTypes}
               compact

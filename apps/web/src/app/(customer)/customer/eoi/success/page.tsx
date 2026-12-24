@@ -26,9 +26,9 @@ export default function EOISuccessPage() {
               You will receive a notification once your EOI is processed.
             </p>
             <div className="flex flex-col gap-3">
-              <Button variant="gold" onClick={() => router.push("/customer/documents")}>
+              <Button variant="gold" onClick={() => router.push(`/customer/documents${window.location.search}`)}>
                 <Upload className="h-4 w-4" />
-                Upload Documents
+                View Documents
               </Button>
               <Button variant="outline" onClick={() => router.push("/customer/my-eoi")}>
                 <FileText className="h-4 w-4" />

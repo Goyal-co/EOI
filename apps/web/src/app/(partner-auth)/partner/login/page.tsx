@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { signIn } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button, Input, useToast, AuthLayout } from "@goyal/ui";
@@ -17,6 +17,17 @@ export default function PartnerLoginPage() {
   const [supportEmail, setSupportEmail] = useState("admin@goyalprojects.com");
   const router = useRouter();
   const { addToast } = useToast();
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("error") === "Inactive") {
+      void signOut({ redirect: false });
+      addToast({
+        type: "error",
+        title: "Account inactive",
+        message: "This account is inactive. Ask an administrator to reactivate it, then sign in again.",
+      });
+    }
+  }, [addToast]);
 
   useEffect(() => {
     fetch("/api/public/support-email")

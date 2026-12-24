@@ -46,6 +46,7 @@ export function CustomerDocumentUploads({
   const [uploads, setUploads] = useState<Record<string, UploadedFile | null>>({});
 
   const docsQuery = eoiId ? `?eoiId=${encodeURIComponent(eoiId)}` : "";
+  const locked = Boolean(eoiStatus) && !["PENDING_SUBMISSION", "DRAFT", "CORRECTION_REQUESTED"].includes(eoiStatus || "");
   const typesToShow = requiredTypes?.length
     ? requiredTypes
     : [...CUSTOMER_EOI_DOCUMENT_TYPES];
@@ -133,7 +134,8 @@ export function CustomerDocumentUploads({
                     : null)
                 }
                 onUpload={(f) => handleUpload(type, f)}
-                onRemove={() => setUploads((prev) => ({ ...prev, [type]: null }))}
+                onRemove={locked ? undefined : () => setUploads((prev) => ({ ...prev, [type]: null }))}
+                disabled={locked}
                 onPreview={existing && onPreview ? () => onPreview(existing) : undefined}
                 onSizeError={(file, max) =>
                   addToast({

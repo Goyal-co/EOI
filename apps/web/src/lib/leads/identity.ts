@@ -24,35 +24,66 @@ export function customerEmailOrClauses(email?: string | null) {
     : [];
 }
 
+/** Phone identifies the customer. A shared email only matches a lead that has no mobile. */
+export function sameCustomerContactClauses(mobile?: string | null, email?: string | null) {
+  const phone = mobile ? normalizeMobile(mobile) : "";
+  const emailLower = optionalCustomerEmail(email);
+  if (!phone) return customerEmailOrClauses(emailLower);
+  return [
+    { customerMobile: phone },
+    ...(emailLower
+      ? [{
+          customerMobile: "",
+          customerEmail: { equals: emailLower, mode: "insensitive" as const },
+        }]
+      : []),
+  ];
+}
+
+export function isSameCustomerContact(
+  row: { customerMobile?: string | null; customerEmail?: string | null },
+  mobile?: string | null,
+  email?: string | null,
+): boolean {
+  const phone = mobile ? normalizeMobile(mobile) : "";
+  const rowPhone = row.customerMobile ? normalizeMobile(row.customerMobile) : "";
+  if (phone && rowPhone) return phone === rowPhone;
+  const emailLower = optionalCustomerEmail(email);
+  const rowEmail = optionalCustomerEmail(row.customerEmail);
+  return Boolean(emailLower && rowEmail && emailLower === rowEmail);
+}
+
 export async function findLeadIdentityByContact(mobile: string, email: string, tx: Tx = prisma) {
   const phone = mobile ? normalizeMobile(mobile) : "";
   const emailLower = optionalCustomerEmail(email);
-  const identityOr = [
-    ...(phone ? [{ primaryPhone: phone }] : []),
-    ...(emailLower ? [{ primaryEmail: { equals: emailLower, mode: "insensitive" as const } }] : []),
-  ];
-  const leadOr = [
-    ...(phone ? [{ customerMobile: phone }] : []),
-    ...customerEmailOrClauses(emailLower),
-  ];
-  if (!identityOr.length && !leadOr.length) return null;
-  return tx.leadIdentity.findFirst({
+  if (phone) {
+    const byPhone = await tx.leadIdentity.findFirst({
+      where: {
+        OR: [
+          { primaryPhone: phone },
+          { leads: { some: { customerMobile: phone } } },
+        ],
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    if (byPhone) return byPhone;
+  }
+  if (!emailLower) return null;
+  const byEmail = await tx.leadIdentity.findMany({
     where: {
       OR: [
-        ...identityOr,
-        ...(leadOr.length
-          ? [{
-              leads: {
-                some: {
-                  OR: leadOr,
-                },
-              },
-            }]
-          : []),
+        { primaryEmail: { equals: emailLower, mode: "insensitive" as const } },
+        { leads: { some: { OR: customerEmailOrClauses(emailLower) } } },
       ],
     },
     orderBy: { createdAt: "asc" },
+    take: 5,
   });
+  if (!phone) return byEmail[0] || null;
+  return byEmail.find((identity) => {
+    const existingPhone = identity.primaryPhone ? normalizeMobile(identity.primaryPhone) : "";
+    return !existingPhone || existingPhone === phone;
+  }) || null;
 }
 
 /**
@@ -75,20 +106,19 @@ export async function resolveOrCreateLeadIdentity(params: {
   if (existing) {
     void (async () => {
       try {
-        await client.leadIdentity.update({
+        await prisma.leadIdentity.update({
           where: { id: existing.id },
           data: {
             primaryPhone: existing.primaryPhone || phone,
             primaryEmail: existing.primaryEmail || emailLower,
           },
         });
-        await client.lead.updateMany({
+        await prisma.lead.updateMany({
           where: {
             identityId: null,
             OR: [
               { customerMobile: phone },
               ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-              ...customerEmailOrClauses(emailLower),
               { leadId: existing.leadId },
             ],
           },
@@ -111,7 +141,7 @@ export async function resolveOrCreateLeadIdentity(params: {
       OR: [
         { customerMobile: phone },
         ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-        ...customerEmailOrClauses(emailLower),
+        ...(!phone ? customerEmailOrClauses(emailLower) : []),
       ],
     },
     orderBy: { createdAt: "asc" },
@@ -145,14 +175,13 @@ export async function resolveOrCreateLeadIdentity(params: {
         },
       });
 
-      void client.lead
+      void prisma.lead
         .updateMany({
           where: {
             identityId: null,
             OR: [
               { customerMobile: phone },
               ...(/^[6-9]\d{9}$/.test(phone) ? [{ customerMobile: { endsWith: phone } }] : []),
-              ...customerEmailOrClauses(emailLower),
               { leadId: publicLeadId },
             ],
           },

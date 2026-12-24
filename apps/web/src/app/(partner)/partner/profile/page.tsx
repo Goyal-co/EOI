@@ -81,6 +81,7 @@ export default function PartnerProfilePage() {
 
   const handleSavePersonal = () => saveProfile({ name: personal.name, mobile: personal.mobile });
   const handleSaveCompany = () => saveProfile(company);
+  const isTeamMember = session?.user?.role === "CP_TEAM_MEMBER";
 
   return (
     <div className="space-y-6">
@@ -112,25 +113,30 @@ export default function PartnerProfilePage() {
           <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" /> Company Information</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {isTeamMember ? (
+            <p className="text-sm text-muted-foreground">Company details are managed by the channel partner owner.</p>
+          ) : null}
           <FormField label="Company Name" htmlFor="company-name">
-            <Input id="company-name" value={company.companyName} onChange={(e) => setCompany({ ...company, companyName: e.target.value })} />
+            <Input id="company-name" disabled={isTeamMember} value={company.companyName} onChange={(e) => setCompany({ ...company, companyName: e.target.value })} />
           </FormField>
           <FormField label="RERA Number" htmlFor="rera-number">
-            <Input id="rera-number" value={company.reraNumber} onChange={(e) => setCompany({ ...company, reraNumber: e.target.value })} />
+            <Input id="rera-number" disabled={isTeamMember} value={company.reraNumber} onChange={(e) => setCompany({ ...company, reraNumber: e.target.value })} />
           </FormField>
           <FormField label="PAN Number" htmlFor="pan-number">
-            <Input id="pan-number" value={company.panNumber} onChange={(e) => setCompany({ ...company, panNumber: e.target.value.toUpperCase() })} />
+            <Input id="pan-number" disabled={isTeamMember} value={company.panNumber} onChange={(e) => setCompany({ ...company, panNumber: e.target.value.toUpperCase() })} />
           </FormField>
           <FormField label="GST Number" htmlFor="gst-number">
-            <Input id="gst-number" value={company.gstNumber} onChange={(e) => setCompany({ ...company, gstNumber: e.target.value })} />
+            <Input id="gst-number" disabled={isTeamMember} value={company.gstNumber} onChange={(e) => setCompany({ ...company, gstNumber: e.target.value })} />
           </FormField>
           <FormField label="Office Address" htmlFor="office-address">
-            <Input id="office-address" value={company.officeAddress} onChange={(e) => setCompany({ ...company, officeAddress: e.target.value })} />
+            <Input id="office-address" disabled={isTeamMember} value={company.officeAddress} onChange={(e) => setCompany({ ...company, officeAddress: e.target.value })} />
           </FormField>
           <FormField label="City" htmlFor="company-city">
-            <Input id="company-city" value={company.city} onChange={(e) => setCompany({ ...company, city: e.target.value })} />
+            <Input id="company-city" disabled={isTeamMember} value={company.city} onChange={(e) => setCompany({ ...company, city: e.target.value })} />
           </FormField>
-          <Button variant="gold" loading={loading} onClick={handleSaveCompany}>Save Company Info</Button>
+          {isTeamMember ? null : (
+            <Button variant="gold" loading={loading} onClick={handleSaveCompany}>Save Company Info</Button>
+          )}
         </CardContent>
       </Card>
     </div>

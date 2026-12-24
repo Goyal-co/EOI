@@ -98,9 +98,10 @@ export const PATCH = withApiRoute("partner.leads.patch", async (req: Request, { 
     }
   }
 
+  const confirmationQueued = Boolean((updated as { confirmationQueued?: boolean }).confirmationQueued);
   if (!hasSiteVisitPatch || !patch) {
     const { inviteToken: _inviteToken, ...visible } = updated;
-    return apiResponse(visible);
+    return apiResponse({ ...visible, confirmationQueued });
   }
 
   updated = await prisma.lead.update({

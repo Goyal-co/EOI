@@ -195,6 +195,7 @@ export default function AdminEOIsPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               options={[
                 { value: "", label: "All Statuses" },
+                { value: "PENDING_SUBMISSION", label: "Pending submission" },
                 { value: "SUBMITTED", label: "Submitted" },
                 { value: "UNDER_REVIEW", label: "Under Review" },
                 { value: "CORRECTION_REQUESTED", label: "Correction Requested" },

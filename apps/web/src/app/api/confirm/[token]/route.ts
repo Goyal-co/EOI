@@ -115,6 +115,7 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
   if (action === "accept") {
     let emailSent = false;
     let tempPassword: string | undefined;
+    let portalAccessBlocked = false;
 
     // Customer portal credentials are for EOI completion only — never for lead-only.
     if (!isLeadOnly) {
@@ -145,11 +146,16 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
         }
       } catch (e) {
         console.error("[Confirm] ensureCustomerCredentials failed:", e);
-        return apiError(
-          "We could not create your customer login. Please retry or contact support.",
-          500,
-          "CUSTOMER_CREDENTIALS_FAILED",
-        );
+        const message = e instanceof Error ? e.message : "";
+        if (message.includes("different portal role") || message.includes("inactive")) {
+          portalAccessBlocked = true;
+        } else {
+          return apiError(
+            "We could not create your customer login. Please retry or contact support.",
+            500,
+            "CUSTOMER_CREDENTIALS_FAILED",
+          );
+        }
       }
     }
 
@@ -221,7 +227,7 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
       } catch (e) {
         console.error("[confirm] LeadEvent CONFIRMED failed", e);
       }
-    } else {
+    } else if (!portalAccessBlocked) {
       const emailResult = await NotificationService.notifyEOIInvitation({
         customerEmail: lead.customerEmail,
         customerName: lead.customerName,
@@ -266,7 +272,8 @@ export const POST = withApiRoute("confirm.post", async (req: Request, { params }
       success: true,
       action: "accepted",
       intentType: lead.intentType,
-      ...(isLeadOnly ? {} : { loginUrl: customerLoginUrl, passwordEmailed: !!tempPassword && emailSent }),
+      ...(isLeadOnly || portalAccessBlocked ? {} : { loginUrl: customerLoginUrl, passwordEmailed: !!tempPassword && emailSent }),
+      portalAccessBlocked,
       emailSent,
       leadId: lead.leadId,
       customerName: lead.customerName,

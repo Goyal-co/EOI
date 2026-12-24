@@ -4,7 +4,7 @@ import {
   phoneLockWindowMs,
   priorCpCooldownMs,
 } from "@/lib/leads/phone";
-import { customerEmailOrClauses, findLeadIdentityByContact, optionalCustomerEmail } from "@/lib/leads/identity";
+import { findLeadIdentityByContact, isSameCustomerContact, optionalCustomerEmail, sameCustomerContactClauses } from "@/lib/leads/identity";
 import { getLeadLockPolicy, type LeadLockPolicy } from "@/lib/services/system-settings";
 
 export type AvailablePunchProject = {
@@ -76,8 +76,7 @@ export async function evaluateIdentityLock(params: {
       journeyStatus: { not: "REJECTED" },
       createdAt: { gte: lookbackStart },
       OR: [
-        { customerMobile: params.mobile },
-        ...customerEmailOrClauses(emailLower),
+        ...sameCustomerContactClauses(params.mobile, emailLower),
       ],
     },
     select: {
@@ -238,10 +237,7 @@ function matchesIdentity(
   mobile: string,
   emailLower: string,
 ): boolean {
-  return (
-    row.customerMobile === mobile
-    || (Boolean(emailLower) && row.customerEmail.trim().toLowerCase() === emailLower)
-  );
+  return isSameCustomerContact(row, mobile, emailLower);
 }
 
 /** In-memory equivalent of evaluateIdentityLock using a preloaded lead window. */
@@ -384,8 +380,7 @@ export async function resolvePartnerLockState(params: {
         cpId: params.cpId,
         journeyStatus: { not: "REJECTED" },
         OR: [
-          { customerMobile: mobile },
-          ...customerEmailOrClauses(emailLower),
+          ...sameCustomerContactClauses(mobile, emailLower),
         ],
       },
       select: { createdAt: true },
@@ -484,11 +479,7 @@ export async function batchResolvePartnerLockStates(params: {
       now,
       policy,
     );
-    const historical = cpHistorical.find(
-      (r) =>
-        r.customerMobile === identity.mobile
-        || (Boolean(identity.email) && r.customerEmail.trim().toLowerCase() === identity.email),
-    );
+    const historical = cpHistorical.find((r) => isSameCustomerContact(r, identity.mobile, identity.email));
     result.set(
       key,
       partnerLockStateFromEval(
@@ -539,8 +530,7 @@ export async function getIdentityPunchContext(
         cpId,
         journeyStatus: { not: "REJECTED" },
         OR: [
-          { customerMobile: mobile },
-          ...customerEmailOrClauses(emailLower),
+          ...sameCustomerContactClauses(mobile, emailLower),
         ],
       },
       select: {
@@ -562,8 +552,12 @@ export async function getIdentityPunchContext(
     .map((access) => access.project)
     .filter((project) => project.status === "ACTIVE" || project.status === "UPCOMING");
 
+  const latestHistorical = cpIdentityLeads.reduce<Date | null>((latest, lead) => {
+    if (!latest || lead.createdAt > latest) return lead.createdAt;
+    return latest;
+  }, null);
   const canRenewMapped = Boolean(options?.includeMapped)
-    && partnerLockStateFromEval(cpId, lockEval, now, null, policy).canActivate;
+    && partnerLockStateFromEval(cpId, lockEval, now, latestHistorical, policy).canActivate;
   const availableProjects = punchableProjects
     .filter((project) => canRenewMapped || !existingProjectIds.has(project.id))
     .map((project) => ({

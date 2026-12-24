@@ -172,7 +172,7 @@ export async function listAssignedPartnerProjects(session: PartnerSession) {
 
   const mapped = await Promise.all(
     access
-      .filter((a) => Boolean(a.project?.id))
+      .filter((a) => Boolean(a.project?.id) && a.project.status !== "INACTIVE")
       .map((a) => mapPartnerProject(a.project, leadsByProject.get(a.project.id) ?? 0)),
   );
   return mapped;

@@ -1,6 +1,7 @@
 import { prisma } from "@goyal/db";
 import { supportTicketCreateSchema, SUPPORT_CATEGORY_LABELS } from "@goyal/types";
 import { withPartnerAuth, apiResponse, apiError, requireApprovedCP, withApiRoute } from "@/lib/api";
+import { DocumentService } from "@/lib/services/document";
 import {
   createSupportTicketWithRetry,
   notifyAdminsSupportTicketCreated,
@@ -81,6 +82,13 @@ export const POST = withApiRoute("partner.support.tickets.create", async (req: R
       where: { cpId_projectId: { cpId, projectId: parsed.data.projectId } },
     });
     if (!access) return apiError("That project is not assigned to your partner account. Choose an assigned project, or leave the project blank.", 400);
+  }
+
+  if (
+    parsed.data.attachmentUrl
+    && !DocumentService.isOwnedUpload(parsed.data.attachmentUrl, session!.user.role, session!.user.id)
+  ) {
+    return apiError("Upload the attachment from your own account before creating this ticket.", 403);
   }
 
   const ticket = await createSupportTicketWithRetry({

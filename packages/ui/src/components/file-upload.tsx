@@ -42,6 +42,7 @@ export function FileUpload({
   const [dragOver, setDragOver] = React.useState(false);
 
   const handleFiles = (fileList: FileList | File[]) => {
+    if (disabled) return;
     const files = Array.from(fileList);
     for (const f of files) {
       if (f.size > maxSize) {
@@ -109,21 +110,24 @@ export function FileUpload({
           dragOver ? "border-blue-600 bg-blue-50" : "border-border hover:border-blue-600/50 hover:bg-blue-50/50",
           disabled && "opacity-50 cursor-not-allowed"
         )}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
-          if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+          if (!disabled && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
         }}
         onClick={() => !disabled && inputRef.current?.click()}
         role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") inputRef.current?.click(); }}
+        aria-disabled={disabled || undefined}
+        tabIndex={disabled ? -1 : 0}
+        onKeyDown={(e) => { if (!disabled && (e.key === "Enter" || e.key === " ")) inputRef.current?.click(); }}
       >
         <Upload className="h-8 w-8 text-muted-foreground mb-2" />
         <p className="text-sm text-foreground font-medium">
-          {multiple ? "Drop files here or click to upload" : "Drop file here or click to upload"}
+          {disabled
+            ? "No file uploaded"
+            : multiple ? "Drop files here or click to upload" : "Drop file here or click to upload"}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
           Max {(maxSize / 1024 / 1024).toFixed(0)}MB

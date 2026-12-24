@@ -2,6 +2,7 @@ import { prisma } from "@goyal/db";
 import { supportMessageCreateSchema } from "@goyal/types";
 import { withAuth, apiResponse, apiError, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { notifySupportMessage } from "@/lib/services/support";
+import { DocumentService } from "@/lib/services/document";
 
 export const POST = withApiRoute("admin.support.tickets.messages.create", async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { error, session } = await withAuth(ADMIN_STAFF_ROLES);
@@ -17,6 +18,12 @@ export const POST = withApiRoute("admin.support.tickets.messages.create", async 
     include: { cp: { include: { user: { select: { id: true } } } } },
   });
   if (!ticket) return apiError("Ticket not found", 404);
+  if (
+    parsed.data.attachmentUrl
+    && !DocumentService.isOwnedUpload(parsed.data.attachmentUrl, session!.user.role, session!.user.id)
+  ) {
+    return apiError("Upload the attachment from your own account before sending this message.", 403);
+  }
 
   const now = new Date();
   const message = await prisma.$transaction(async (tx) => {

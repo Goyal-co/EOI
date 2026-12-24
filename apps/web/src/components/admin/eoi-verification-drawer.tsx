@@ -21,7 +21,9 @@ function FormSection({ title, data }: { title: string; data: Record<string, unkn
   return (
     <div className="rounded-lg bg-blue-50 p-4 space-y-2">
       <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h4>
-      {Object.entries(data).map(([key, value]) => (
+      {Object.entries(data)
+        .filter(([, value]) => value == null || ["string", "number", "boolean"].includes(typeof value))
+        .map(([key, value]) => (
         <div key={key} className="flex justify-between text-sm gap-4">
           <span className="text-muted-foreground capitalize">{key.replace(/([A-Z])/g, " $1")}</span>
           <span className="font-medium text-foreground text-right">{String(value ?? "—")}</span>
@@ -167,6 +169,11 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
         }
       >
         {loading && <LoadingSkeleton rows={6} />}
+        {!loading && !eoi && eoiId && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            This EOI could not be loaded. Close this drawer and open it again.
+          </p>
+        )}
         {!loading && eoi && (
           <div className="space-y-6">
             <div>
@@ -206,7 +213,7 @@ export function EoiVerificationDrawer({ eoiId, onClose, initialData }: EoiVerifi
               )}
             </div>
 
-            {eoi.filledBy !== "CP" && (eoi as { piiMasked?: boolean }).piiMasked !== false && !piiRevealed && (
+            {(eoi as { piiMasked?: boolean }).piiMasked !== false && !piiRevealed && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 flex items-center justify-between gap-4">
                 <p className="text-sm text-amber-800">Sensitive PII fields (PAN, Aadhaar) are masked by default.</p>
                 <Button variant="outline" size="sm" loading={revealingPii} onClick={revealPii}>

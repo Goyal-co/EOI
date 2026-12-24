@@ -27,15 +27,21 @@ export const POST = withApiRoute("auth.reset-password.post", async (req: Request
     return apiError("Invalid reset token", 400);
   }
 
+  if (record.user.status === "INACTIVE") {
+    return apiError("This account is inactive. Ask an administrator to reactivate it before resetting the password.", 403);
+  }
+
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  await prisma.user.update({
-    where: { id: record.userId },
-    data: {
-      passwordHash,
-      ...(record.user.role === "CP_TEAM_MEMBER" ? { status: "ACTIVE" } : {}),
-    },
-  });
-  await prisma.passwordResetToken.delete({ where: { id: record.id } });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: record.userId },
+      data: {
+        passwordHash,
+        ...(record.user.role === "CP_TEAM_MEMBER" && record.user.status === "PENDING" ? { status: "ACTIVE" } : {}),
+      },
+    }),
+    prisma.passwordResetToken.deleteMany({ where: { userId: record.userId } }),
+  ]);
 
   return apiResponse({ success: true });
 });

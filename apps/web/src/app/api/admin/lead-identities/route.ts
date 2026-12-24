@@ -1,4 +1,4 @@
-import { prisma } from "@goyal/db";
+import { prisma, Prisma } from "@goyal/db";
 import { withAuth, apiResponse, withApiRoute, ADMIN_STAFF_ROLES } from "@/lib/api";
 import { backfillMissingIdentityHistoryEvents, ensureLeadHasIdentity } from "@/lib/leads/identity";
 
@@ -68,9 +68,11 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
   const cpId = searchParams.get("cpId");
   const intent = searchParams.get("intent");
   const journey = searchParams.get("journey");
+  const paginated = searchParams.has("page") || searchParams.has("pageSize");
+  const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") || "50") || 50));
 
-  const identities = await prisma.leadIdentity.findMany({
-    where: {
+  const where: Prisma.LeadIdentityWhereInput = {
       ...(q
         ? {
             OR: [
@@ -107,7 +109,12 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
                 : {}),
         },
       },
-    },
+  };
+
+  const [total, identities] = await Promise.all([
+    prisma.leadIdentity.count({ where }),
+    prisma.leadIdentity.findMany({
+    where,
     include: {
       leads: {
         orderBy: { createdAt: "desc" },
@@ -131,17 +138,20 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
       _count: { select: { leads: true, events: true } },
     },
     orderBy: { updatedAt: "desc" },
-    take: 200,
-  });
+    skip: paginated ? (page - 1) * pageSize : 0,
+    take: paginated ? pageSize : 200,
+    }),
+  ]);
 
-  return apiResponse(
-    identities.map((identity) => {
+  const items = identities.map((identity) => {
       const latest =
         identity.leads.find((lead) => {
           if (projectId && lead.projectId !== projectId) return false;
           if (cpId && lead.cpId !== cpId) return false;
           if ((intent === "EOI" || intent === "LEAD_ONLY") && lead.intentType !== intent) return false;
-          if (journey && (JOURNEY_STATUSES as readonly string[]).includes(journey) && lead.journeyStatus !== journey) return false;
+          if (journey === "ACTIVE" || journey === "PUNCHED") {
+            if (lead.journeyStatus !== "ACTIVE" && lead.journeyStatus !== "DRAFT") return false;
+          } else if (journey && (JOURNEY_STATUSES as readonly string[]).includes(journey) && lead.journeyStatus !== journey) return false;
           return true;
         }) || identity.leads[0];
       return {
@@ -161,6 +171,8 @@ export const GET = withApiRoute("admin.lead-identities.list", async (req: Reques
         createdAt: identity.createdAt,
         updatedAt: identity.updatedAt,
       };
-    }),
-  );
+  });
+
+  if (paginated) return apiResponse({ items, total, page, pageSize });
+  return apiResponse(items);
 });
